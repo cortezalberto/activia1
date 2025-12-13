@@ -530,6 +530,10 @@ class TraceSequenceDB(Base, BaseModel):
     strategy_changes = Column(Integer, default=0)
     ai_dependency_score = Column(Float, default=0.0)
 
+    # FIX 4.3 Cortez11: Added cognitive_coherence to match schema expectations
+    # Measures coherence of cognitive reasoning across the sequence (0-1 scale)
+    cognitive_coherence = Column(Float, nullable=True)
+
     # References to traces stored as JSON array for simplicity
     # See class docstring for rationale and future migration path
     trace_ids = Column(JSON, default=list)
@@ -549,6 +553,11 @@ class TraceSequenceDB(Base, BaseModel):
         CheckConstraint(
             "ai_dependency_score >= 0 AND ai_dependency_score <= 1",
             name='ck_seq_ai_dep_range'
+        ),
+        # FIX 4.3 Cortez11: Range constraint for cognitive_coherence (0-1)
+        CheckConstraint(
+            "cognitive_coherence IS NULL OR (cognitive_coherence >= 0 AND cognitive_coherence <= 1)",
+            name='ck_seq_cognitive_coherence_range'
         ),
     )
 

@@ -87,6 +87,9 @@ export type {
   EvaluationReport,
   DimensionScore,
   ProcessEvaluation,
+  // FIX 4.3 Cortez12: Export new type literals
+  AutonomyLevel,
+  DimensionLevel,
 } from './api.types';
 
 // Activity Types
@@ -122,22 +125,30 @@ export type {
 // ============================================================================
 
 // ===== Auth Types =====
+// FIX 5.1 Cortez12: Added missing fields from backend UserResponse
 export interface User {
   id: string;
   username: string;
   email: string;
   full_name?: string;
+  student_id?: string;  // FIX 5.1: Added from backend
   roles: string[];
   is_active: boolean;
+  is_verified?: boolean;  // FIX 5.1: Added from backend
+  created_at?: string;  // FIX 5.1: Added from backend
 }
 
+// FIX 5.3 Cortez12: Added missing fields from backend TokenResponse
 export interface TokenResponse {
   access_token: string;
+  refresh_token?: string;  // FIX 5.3: Added from backend
   token_type: string;
+  expires_in?: number;  // FIX 5.3: Added from backend
 }
 
+// FIX 5.2 Cortez12: Changed 'username' to 'email' to match backend LoginRequest
 export interface LoginCredentials {
-  username: string;
+  email: string;  // FIX 5.2: Backend uses 'email' not 'username'
   password: string;
 }
 

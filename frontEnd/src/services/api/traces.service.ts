@@ -26,11 +26,13 @@ export interface PaginatedTracesResponse {
 
 /**
  * Query parameters for paginated traces endpoints
+ * FIX 6.2-6.3 Cortez12: Added activity_id parameter
  */
 export interface TracesQueryParams {
   trace_level?: TraceLevel | string;
   interaction_type?: string;
   cognitive_state?: string;
+  activity_id?: string;  // FIX 6.2: Added activity_id filter
   page?: number;
   page_size?: number;
 }
@@ -96,6 +98,7 @@ class TracesService extends BaseApiService {
     if (params?.trace_level) queryParams.append('trace_level', params.trace_level);
     if (params?.interaction_type) queryParams.append('interaction_type', params.interaction_type);
     if (params?.cognitive_state) queryParams.append('cognitive_state', params.cognitive_state);
+    if (params?.activity_id) queryParams.append('activity_id', params.activity_id);  // FIX 6.2
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.page_size) queryParams.append('page_size', params.page_size.toString());
 

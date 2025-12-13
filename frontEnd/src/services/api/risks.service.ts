@@ -45,24 +45,50 @@ class RisksService extends BaseApiService {
 
   /**
    * Obtener riesgos de una sesión
+   * FIX 3.1-3.2 Cortez12: Added dimension and level query parameters
    * @param sessionId - ID de la sesión
-   * @param resolved - Filtrar por estado de resolución (true/false/undefined para todos)
+   * @param filters - Filtros opcionales (resolved, dimension, level)
    * @returns Lista de riesgos detectados
    */
-  async getBySession(sessionId: string, resolved?: boolean): Promise<Risk[]> {
-    const params = resolved !== undefined ? `?resolved=${resolved}` : '';
-    return this.get<Risk[]>(`/session/${sessionId}${params}`);
+  async getBySession(
+    sessionId: string,
+    filters?: {
+      resolved?: boolean;
+      dimension?: string;  // FIX 3.1: Added dimension filter
+      level?: string;      // FIX 3.2: Backend uses 'level' not 'risk_level'
+    }
+  ): Promise<Risk[]> {
+    const queryParams = new URLSearchParams();
+    if (filters?.resolved !== undefined) queryParams.append('resolved', String(filters.resolved));
+    if (filters?.dimension) queryParams.append('dimension', filters.dimension);
+    if (filters?.level) queryParams.append('level', filters.level);
+
+    const queryString = queryParams.toString();
+    return this.get<Risk[]>(`/session/${sessionId}${queryString ? `?${queryString}` : ''}`);
   }
 
   /**
    * Obtener riesgos de un estudiante (todas las sesiones)
+   * FIX 3.1-3.2 Cortez12: Added dimension and level query parameters
    * @param studentId - ID del estudiante
-   * @param resolved - Filtrar por estado de resolución
+   * @param filters - Filtros opcionales (resolved, dimension, level)
    * @returns Lista de riesgos del estudiante
    */
-  async getByStudent(studentId: string, resolved?: boolean): Promise<Risk[]> {
-    const params = resolved !== undefined ? `?resolved=${resolved}` : '';
-    return this.get<Risk[]>(`/student/${studentId}${params}`);
+  async getByStudent(
+    studentId: string,
+    filters?: {
+      resolved?: boolean;
+      dimension?: string;  // FIX 3.1: Added dimension filter
+      level?: string;      // FIX 3.2: Backend uses 'level' not 'risk_level'
+    }
+  ): Promise<Risk[]> {
+    const queryParams = new URLSearchParams();
+    if (filters?.resolved !== undefined) queryParams.append('resolved', String(filters.resolved));
+    if (filters?.dimension) queryParams.append('dimension', filters.dimension);
+    if (filters?.level) queryParams.append('level', filters.level);
+
+    const queryString = queryParams.toString();
+    return this.get<Risk[]>(`/student/${studentId}${queryString ? `?${queryString}` : ''}`);
   }
 
   /**

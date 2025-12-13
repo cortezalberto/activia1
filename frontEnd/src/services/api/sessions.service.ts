@@ -66,22 +66,33 @@ class SessionsService extends BaseApiService {
   }
 
   /**
-   * Listar sesiones del estudiante con paginación
+   * Listar sesiones del estudiante con paginación y filtros
+   * FIX 1.1 Cortez12: Added activity_id, mode, status query params
    * @param studentId - ID del estudiante
+   * @param filters - Filtros opcionales (activity_id, mode, status)
    * @param pagination - Parámetros de paginación opcionales
    * @returns Lista paginada de sesiones
    */
   async list(
     studentId: string,
+    filters?: {
+      activity_id?: string;
+      mode?: string;
+      status?: string;
+    },
     pagination?: PaginationParams
   ): Promise<PaginatedResponse<SessionResponse>> {
-    const params = new URLSearchParams({
-      student_id: studentId,
-      ...(pagination && {
-        page: pagination.page.toString(),
-        page_size: pagination.page_size.toString(),
-      }),
-    });
+    const params = new URLSearchParams();
+    params.append('student_id', studentId);
+
+    // FIX 1.1 Cortez12: Add optional filters
+    if (filters?.activity_id) params.append('activity_id', filters.activity_id);
+    if (filters?.mode) params.append('mode', filters.mode);
+    if (filters?.status) params.append('status', filters.status);
+
+    // Pagination
+    if (pagination?.page) params.append('page', pagination.page.toString());
+    if (pagination?.page_size) params.append('page_size', pagination.page_size.toString());
 
     return this.get<PaginatedResponse<SessionResponse>>(`?${params.toString()}`);
   }
@@ -123,19 +134,16 @@ class SessionsService extends BaseApiService {
 
   /**
    * Interactuar con el tutor socrático V2.0
+   * FIX 1.3 Cortez12: Changed studentProfile to Record<string, any> for flexibility
    * @param sessionId - ID de la sesión
    * @param message - Mensaje del estudiante
-   * @param studentProfile - Perfil actual del estudiante
+   * @param studentProfile - Perfil actual del estudiante (diccionario genérico)
    * @returns Respuesta del tutor con metadata V2.0
    */
   async interact(
     sessionId: string,
     message: string,
-    studentProfile: {
-      avg_ai_involvement: number;
-      successful_autonomous_solutions: number;
-      error_self_correction_rate: number;
-    }
+    studentProfile?: Record<string, any>
   ): Promise<{
     response: string;
     metadata: {

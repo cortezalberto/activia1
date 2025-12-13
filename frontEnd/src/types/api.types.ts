@@ -19,11 +19,13 @@ export enum SessionMode {
   PRACTICE = 'PRACTICE',     // Práctica libre (minimal AI assistance)
 }
 
+// FIX 1.4 Cortez12: Added ABANDONED status from backend
 export enum SessionStatus {
   ACTIVE = 'active',
   COMPLETED = 'completed',
   PAUSED = 'paused',
   ABORTED = 'aborted',
+  ABANDONED = 'abandoned',
 }
 
 export enum CognitiveIntent {
@@ -96,6 +98,8 @@ export enum RiskType {
   // Riesgos de Gobernanza (RG)
   POLICY_VIOLATION = 'policy_violation',
   UNAUTHORIZED_USE = 'unauthorized_use',
+  // FIX 3.4 Cortez12: Added missing RiskType from backend
+  AUTOMATION_SUSPECTED = 'automation_suspected',
 }
 
 /**
@@ -131,6 +135,8 @@ export const RiskTypeLabels: Record<RiskType, string> = {
   [RiskType.ARCHITECTURAL_FLAW]: 'Fallo Arquitectónico',
   [RiskType.POLICY_VIOLATION]: 'Violación de Políticas',
   [RiskType.UNAUTHORIZED_USE]: 'Uso No Autorizado',
+  // FIX 3.4 Cortez12: Added label for AUTOMATION_SUSPECTED
+  [RiskType.AUTOMATION_SUSPECTED]: 'Automatización Sospechada',
 };
 
 /**
@@ -174,10 +180,18 @@ export interface SessionResponse {
   updated_at: string;
 }
 
+/**
+ * SessionDetailResponse - Detalle completo de una sesión
+ * FIX 1.2 Cortez12: Added missing optional fields from backend
+ */
 export interface SessionDetailResponse extends SessionResponse {
   traces_summary: Record<string, number>;
   risks_summary: Record<string, number>;
   ai_dependency_score: number | null;
+  // FIX 1.2 Cortez12: Optional fields from backend
+  learning_objective?: Record<string, any> | null;
+  cognitive_status?: Record<string, any> | null;
+  session_metrics?: Record<string, any> | null;
 }
 
 // ==================== INTERACTION ====================
@@ -203,8 +217,13 @@ export interface InteractionRequest {
 }
 
 export interface InteractionResponse {
-  id?: string;  // Legacy compatibility
-  interaction_id: string;
+  /**
+   * FIX 2.1 Cortez12: 'id' is deprecated, use 'interaction_id' instead
+   * Backend uses 'interaction_id' as the primary identifier
+   * @deprecated Use interaction_id instead - will be removed in v2.0
+   */
+  id?: string;
+  interaction_id: string;  // Primary identifier from backend
   session_id: string;
   response: string;
   agent_used: string;
@@ -263,7 +282,9 @@ export interface CognitiveTrace {
   ai_involvement: number | null;
   // N4 Cognitive fields
   context: Record<string, any> | null;
-  metadata?: Record<string, any>;  // Mapped from trace_metadata in ORM
+  // FIX 6.1 Cortez12: Primary field name from backend (ORM uses trace_metadata)
+  trace_metadata?: Record<string, any>;
+  metadata?: Record<string, any>;  // Legacy alias for backwards compatibility
   decision_justification: string | null;
   alternatives_considered: string[] | null;
   strategy_type: string | null;
@@ -347,7 +368,7 @@ export interface CognitivePath {
  * Risk - Riesgo detectado por AR-IA
  *
  * Alineado con backend/api/routers/risks.py RiskResponse
- * Backend sends created_at, frontend maps to timestamp for compatibility
+ * FIX 3.3 Cortez12: Added missing fields from backend RiskResponse
  */
 export interface Risk {
   id: string;
@@ -358,13 +379,20 @@ export interface Risk {
   risk_level: RiskLevel | string;
   dimension: string;
   description: string;
+  // FIX 3.3 Cortez12: Added optional fields from backend
+  impact?: string | null;
+  root_cause?: string | null;
+  impact_assessment?: string | null;
   evidence: string[];
-  recommendations: string[];
   trace_ids: string[];
+  recommendations: string[];
+  pedagogical_intervention?: string | null;
   resolved: boolean;
   resolution_notes: string | null;
-  created_at: string;  // Actual field from backend
-  timestamp?: string;  // Alias for created_at (frontend compatibility)
+  resolved_at?: string | null;
+  detected_by?: string;
+  created_at: string;
+  timestamp?: string;  // Legacy alias for created_at (frontend compatibility)
 }
 
 // ==================== EVALUATION ====================
@@ -473,13 +501,17 @@ export interface GitAnalysis {
   copy_paste_detected?: boolean;  // @deprecated
 }
 
+/**
+ * EvaluationReport - Reporte de evaluación completo
+ * FIX 4.4 Cortez12: Changed overall_competency_level to use CompetencyLevel type
+ */
 export interface EvaluationReport {
   id: string;
   session_id: string;
   student_id: string;
   activity_id: string;
-  overall_competency_level: string;
-  overall_score: number;
+  overall_competency_level: CompetencyLevel | string;  // FIX 4.4: Use CompetencyLevel type
+  overall_score: number;  // 0-10 scale
   dimensions: EvaluationDimension[];
   key_strengths: string[];
   improvement_areas: string[];
@@ -534,6 +566,17 @@ export interface PaginatedResponse<T> {
 
 // ==================== HEALTH ====================
 
+/**
+ * HealthResponse - Response from GET /api/v1/health
+ *
+ * FIX 11.1 Cortez12: Note on HealthResponse vs HealthStatus
+ * - HealthResponse (api.types.ts): Used for API response from /health endpoint
+ * - HealthStatus (index.ts): Used for frontend health check UI with more detailed status
+ *
+ * Both are intentionally different:
+ * - HealthResponse matches backend HealthCheck schema
+ * - HealthStatus provides frontend-specific status values for UI rendering
+ */
 export interface HealthResponse {
   status: string;
   version: string;
@@ -643,14 +686,22 @@ export interface ActivityResponse {
 // ==================== RISK ANALYSIS ====================
 
 export interface RiskDimensionScore {
-  score: number;
+  score: number;  // 0-10 scale per dimension
   level: RiskLevel;
   indicators: string[];
 }
 
+/**
+ * RiskAnalysis - Análisis de riesgo 5D completo
+ *
+ * FIX 3.5 Cortez12: Score scale clarification
+ * - overall_score: Sum of 5 dimensions (each 0-10) = range 0-50
+ * - Individual dimension scores: 0-10 scale
+ * - risk_level: Derived from overall_score thresholds
+ */
 export interface RiskAnalysis {
   session_id: string;
-  overall_score: number;
+  overall_score: number;  // 0-50 (sum of 5 dimensions, each 0-10)
   risk_level: RiskLevel;
   dimensions: {
     cognitive: RiskDimensionScore;
@@ -738,13 +789,26 @@ export interface GitAnalyticsData {
 
 // ==================== SIMULATORS ====================
 
+/**
+ * SimulatorRole - Roles de simulador profesional
+ *
+ * FIX 7.1-7.2 Cortez12: Updated to match backend SimulatorType enum
+ * @deprecated Use SimulatorType from index.ts instead (union type is more accurate)
+ */
 export enum SimulatorRole {
+  // V1 - Original simulators
   PRODUCT_OWNER = 'product_owner',
   SCRUM_MASTER = 'scrum_master',
-  CX_DESIGNER = 'cx_designer',
-  DEVOPS_ENGINEER = 'devops_engineer',
-  SECURITY_ENGINEER = 'security_engineer',
-  SOFTWARE_ARCHITECT = 'software_architect'
+  TECH_INTERVIEWER = 'tech_interviewer',
+  INCIDENT_RESPONDER = 'incident_responder',
+  CLIENT = 'client',
+  DEVSECOPS = 'devsecops',
+  // V2 - Enhanced simulators (Sprint 6)
+  SENIOR_DEV = 'senior_dev',
+  QA_ENGINEER = 'qa_engineer',
+  SECURITY_AUDITOR = 'security_auditor',
+  TECH_LEAD = 'tech_lead',
+  DEMANDING_CLIENT = 'demanding_client',
 }
 
 export interface SimulatorInteractionRequest {
@@ -771,12 +835,22 @@ export interface SimulatorInteractionResponse {
 // ==================== PROCESS EVALUATION (LLM-generated) ====================
 
 /**
+ * FIX 4.3 Cortez12: Type literal for autonomy level values
+ */
+export type AutonomyLevel = 'low' | 'medium' | 'high';
+
+/**
+ * FIX 4.3 Cortez12: Type literal for dimension level values
+ */
+export type DimensionLevel = 'novice' | 'competent' | 'proficient' | 'expert';
+
+/**
  * DimensionScore - Puntuación de una dimensión del proceso
  * Alineado con backend/api/routers/evaluations.py DimensionScore
  */
 export interface DimensionScore {
   score: number;  // 0-10
-  level: string;  // novice/competent/proficient/expert
+  level: DimensionLevel | string;  // FIX 4.3: Use type literal with string fallback
   evidence: string[];
   recommendations: string[];
 }
@@ -800,7 +874,7 @@ export interface ProcessEvaluation {
   autonomy: DimensionScore;
 
   // Patrones generales
-  autonomy_level: string;  // low/medium/high
+  autonomy_level: AutonomyLevel | string;  // FIX 4.3: Use type literal with string fallback
   metacognition_score: number;  // 0-10
   delegation_ratio: number;  // 0-1 (% delegación a IA)
 

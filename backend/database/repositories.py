@@ -67,6 +67,7 @@ from ..models.trace import CognitiveTrace, TraceSequence, CognitiveState, TraceL
 from ..models.risk import Risk, RiskReport, RiskType, RiskLevel
 from ..models.evaluation import EvaluationReport, CompetencyLevel
 import logging
+from datetime import datetime  # FIX cortez14 DEFECTO 1.1
 
 logger = logging.getLogger(__name__)
 
@@ -1003,6 +1004,34 @@ class TraceRepository:
 
         return result
 
+    def get_by_activity(
+        self,
+        activity_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[CognitiveTraceDB]:
+        """
+        Get all traces for an activity.
+
+        FIX 2.5 Cortez11: Added missing method for activity-based trace queries.
+
+        Args:
+            activity_id: Activity ID to filter by
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
+
+        Returns:
+            List of traces for the activity, ordered by creation date (newest first)
+        """
+        return (
+            self.db.query(CognitiveTraceDB)
+            .filter(CognitiveTraceDB.activity_id == activity_id)
+            .order_by(desc(CognitiveTraceDB.created_at))
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+
 
 class RiskRepository:
     """Repository for risk operations"""
@@ -1342,6 +1371,62 @@ class RiskRepository:
             logger.error(f"Failed to clean all orphan trace IDs: {e}")
             raise
 
+    def get_by_activity(
+        self,
+        activity_id: str,
+        resolved: Optional[bool] = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[RiskDB]:
+        """
+        Get all risks for an activity.
+
+        FIX 2.6 Cortez11: Added missing method for activity-based risk queries.
+
+        Args:
+            activity_id: Activity ID to filter by
+            resolved: Optional filter by resolution status (True/False/None for all)
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
+
+        Returns:
+            List of risks for the activity, ordered by creation date (newest first)
+        """
+        query = self.db.query(RiskDB).filter(RiskDB.activity_id == activity_id)
+
+        if resolved is not None:
+            query = query.filter(RiskDB.resolved == resolved)
+
+        return query.order_by(desc(RiskDB.created_at)).limit(limit).offset(offset).all()
+
+    def get_by_dimension(
+        self,
+        dimension: str,
+        resolved: Optional[bool] = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[RiskDB]:
+        """
+        Get all risks for a specific dimension.
+
+        FIX 2.7 Cortez11: Added missing method for dimension-based risk queries.
+
+        Args:
+            dimension: Risk dimension to filter by (cognitive, ethical, epistemic, technical, governance)
+            resolved: Optional filter by resolution status (True/False/None for all)
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
+
+        Returns:
+            List of risks for the dimension, ordered by creation date (newest first)
+        """
+        query = self.db.query(RiskDB).filter(RiskDB.dimension == dimension.lower())
+
+        if resolved is not None:
+            query = query.filter(RiskDB.resolved == resolved)
+
+        return query.order_by(desc(RiskDB.created_at)).limit(limit).offset(offset).all()
+
 
 class EvaluationRepository:
     """Repository for evaluation operations"""
@@ -1513,6 +1598,34 @@ class EvaluationRepository:
                 result[eval.session_id].append(eval)
 
         return result
+
+    def get_by_activity(
+        self,
+        activity_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[EvaluationDB]:
+        """
+        Get all evaluations for an activity.
+
+        FIX 2.8 Cortez11: Added missing method for activity-based evaluation queries.
+
+        Args:
+            activity_id: Activity ID to filter by
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
+
+        Returns:
+            List of evaluations for the activity, ordered by creation date (newest first)
+        """
+        return (
+            self.db.query(EvaluationDB)
+            .filter(EvaluationDB.activity_id == activity_id)
+            .order_by(desc(EvaluationDB.created_at))
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
 
 
 class TraceSequenceRepository:

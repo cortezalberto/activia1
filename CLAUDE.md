@@ -10,7 +10,7 @@ AI-Native MVP for teaching-learning programming with generative AI. Doctoral the
 
 **Key Concept**: The system evaluates HOW students solve problems (cognitive process), not just the final code output. This is achieved through 6 AI agents and N4-level cognitive traceability.
 
-**Last Audit**: Cortez10 (December 2025) - Database-Backend communication consistency audit with 24 defects (ORM fields, repository methods, schema alignment).
+**Last Audit**: Cortez14 (December 2025) - Execution errors with 47 defects (1 backend import error, 46 frontend TypeScript errors).
 
 **Integrated Agent Documentation**: See `docs/Misagentes/integrador.md` for comprehensive multi-agent system documentation (all 6 agents, workflows, DB persistence, collaboration patterns).
 
@@ -67,6 +67,8 @@ python -m backend.database.migrations.add_cortez4_fixes  # Composite indexes + G
 python -m backend.database.migrations.add_cortez5_fixes  # resolved_at column + temporal indexes from cortez5 audit
 python -m backend.database.migrations.add_cortez6_fixes  # FK constraints + check constraints + sensitive field filtering from cortez6 audit
 python -m backend.database.migrations.add_cortez7_fixes  # timestamp indexes + user_id type + server_default from cortez7 audit
+python -m backend.database.migrations.add_simulator_events  # Simulator event tables (Sprint 6)
+python -m backend.database.migrations.add_cortez11_fixes  # cognitive_coherence + activity-based queries from cortez11 audit
 
 # Rollback migrations if needed
 python -m backend.database.migrations.add_cortez1_fixes rollback
@@ -75,9 +77,10 @@ python -m backend.database.migrations.add_cortez4_fixes rollback
 python -m backend.database.migrations.add_cortez5_fixes rollback
 python -m backend.database.migrations.add_cortez6_fixes rollback
 python -m backend.database.migrations.add_cortez7_fixes rollback
+python -m backend.database.migrations.add_cortez11_fixes rollback
 
 # Verify migration status
-python -m backend.database.migrations.add_cortez7_fixes verify
+python -m backend.database.migrations.add_cortez11_fixes verify
 ```
 
 ### Backend Testing
@@ -419,10 +422,11 @@ GOVERNANCE_BLOCK_THRESHOLD = 0.9     # 90% - automatic block
 ### Enum Values
 ```typescript
 // Lowercase (match backend):
-SessionStatus: 'active' | 'completed' | 'paused' | 'aborted'
+SessionStatus: 'active' | 'completed' | 'paused' | 'aborted' | 'abandoned'
 RiskLevel: 'low' | 'medium' | 'high' | 'critical' | 'info'
 TraceLevel: 'n1_superficial' | 'n2_tecnico' | 'n3_interaccional' | 'n4_cognitivo'
-SimulatorType: 'product_owner' | 'scrum_master' | 'tech_interviewer' | 'incident_responder' | 'client' | 'devsecops'
+// V1 + V2 simulators (Sprint 6):
+SimulatorType: 'product_owner' | 'scrum_master' | 'tech_interviewer' | 'incident_responder' | 'client' | 'devsecops' | 'senior_dev' | 'qa_engineer' | 'security_auditor' | 'tech_lead' | 'demanding_client'
 
 // UPPERCASE exceptions:
 CognitiveIntent: 'UNDERSTANDING' | 'EXPLORATION' | 'PLANNING' | 'IMPLEMENTATION' | 'DEBUGGING' | 'VALIDATION' | 'REFLECTION'
@@ -592,6 +596,13 @@ Individual agent docs: `evaluador1.md` (E-IA-Proc), `simulador.md` (S-IA-X), `ap
 | Cortez6 | 45+ | FK constraints, range constraints, sensitive fields |
 | Cortez7 | 38 | Enum unification, relationships, server defaults |
 | Cortez8 | 45 | Score scales (0-10), ORM/Pydantic consistency, N4 dimensions |
+| Cortez9 | - | *Skipped (no audit performed)* |
 | Cortez10 | 24 | DB-Backend consistency, ORM fields, repository methods |
+| Cortez11 | 10 | Activity-based queries, cognitive_coherence field, repository methods |
+| Cortez12 | 45 | Frontend-Backend API consistency, field names, types, query params |
+| Cortez13 | - | *Skipped (no audit performed)* |
+| Cortez14 | 47 | Execution errors: backend datetime import, frontend TypeScript errors |
 
-Audit files located in root: `cortez`, `cortez1` through `cortez8`, `cortez10`. Migration scripts in `backend/database/migrations/`.
+**Note**: Cortez9 and Cortez13 were skipped. Not all audits require migrations (cortez2, cortez8, cortez10, cortez12, cortez14 were code-only changes).
+
+Audit files in root: `cortez`, `cortez1` through `cortez8`, `cortez10`, `cortez11`, `cortez12`, `cortez14`. Migration scripts in `backend/database/migrations/`.

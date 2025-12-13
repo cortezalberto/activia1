@@ -1,9 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(xargs ls:*)",
-      "Bash(find:*)",
-      "Bash(grafana \")"
+      "Bash(python:*)",
+      "Bash(npm run type-check:*)"
     ],
     "deny": [],
     "ask": []
