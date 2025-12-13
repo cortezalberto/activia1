@@ -12,6 +12,8 @@ AI-Native MVP for teaching-learning programming with generative AI. Doctoral the
 
 **Last Audit**: Cortez10 (December 2025) - Database-Backend communication consistency audit with 24 defects (ORM fields, repository methods, schema alignment).
 
+**Integrated Agent Documentation**: See `docs/Misagentes/integrador.md` for comprehensive multi-agent system documentation (all 6 agents, workflows, DB persistence, collaboration patterns).
+
 ## Quick Reference
 
 ```bash
@@ -176,30 +178,19 @@ Defined in `backend/core/cognitive_engine.py`:
 | LLM Factory | `backend/llm/factory.py` |
 | ORM Models | `backend/database/models.py` |
 | Repositories | `backend/database/repositories.py` |
+| Base Model (ORM) | `backend/database/base.py` |
+| Transaction Manager | `backend/database/transaction.py` |
+| DB Migrations | `backend/database/migrations/` |
 | API Main | `backend/api/main.py` |
 | API Routers | `backend/api/routers/` |
 | Pydantic Schemas | `backend/api/schemas/` |
-| Frontend API Services | `frontEnd/src/services/api/` |
-| Frontend Types (main) | `frontEnd/src/types/index.ts` |
-| Frontend Types (API) | `frontEnd/src/types/api.types.ts` |
-| Transaction Manager | `backend/database/transaction.py` |
-| DB Migrations | `backend/database/migrations/` |
-| Tutor Schemas | `backend/api/schemas/tutor.py` |
-| Prometheus Alerts | `prometheus-alerts.yml` |
-| Error Utilities (Frontend) | `frontEnd/src/core/utils/error.ts` |
-| Base Model (ORM) | `backend/database/base.py` |
-| Cortez7 Audit | `cortez7` |
-| Cortez8 Audit | `cortez8` |
-| Student Profile Schemas | `backend/api/schemas/student_profile.py` |
-| Simulator Tables (Sprint 6) | `interview_sessions`, `incident_simulations`, `simulator_events` |
-| Governance Agent | `backend/agents/governance.py` |
+| Core Security | `backend/core/security.py` |
 | Tutor Governance Engine | `backend/agents/tutor_governance.py` |
 | Tutor Rules Engine | `backend/agents/tutor_rules.py` |
-| Reports Router | `backend/api/routers/reports.py` |
-| Course Reports Table | `course_reports` (CourseReportDB) |
-| LTI Deployments Table | `lti_deployments` (LTIDeploymentDB) |
-| LTI Sessions Table | `lti_sessions` (LTISessionDB) |
-| Core Security | `backend/core/security.py` |
+| Governance Agent | `backend/agents/governance.py` |
+| Frontend API Services | `frontEnd/src/services/api/` |
+| Frontend Types | `frontEnd/src/types/index.ts`, `frontEnd/src/types/api.types.ts` |
+| Prometheus Alerts | `prometheus-alerts.yml` |
 
 ## Critical Rules
 
@@ -575,46 +566,32 @@ pip install -r requirements.lock
 
 ## Documentation
 
-Extended documentation in `docs/`:
-- `docs/project/CLAUDE.md` - Extended guide with thesis references
-- `docs/api/README_API.md` - REST API documentation
-- `docs/llm/OLLAMA_QUICKSTART.md` - Ollama quick start
-- `docs/guides/` - User guides (student, teacher, admin)
+### Essential Reading
+| Document | Purpose |
+|----------|---------|
+| `docs/Misagentes/integrador.md` | **START HERE** - Complete multi-agent system (6 agents, workflows, DB, collaboration) |
+| `docs/api/README_API.md` | REST API reference |
+| `docs/llm/OLLAMA_QUICKSTART.md` | LLM setup guide |
 
-Root-level guides:
-- `GUIA_ESTUDIANTE.md` - Student guide
-- `GUIA_DOCENTE.md` - Teacher/instructor guide
-- `GUIA_ADMINISTRADOR.md` - Admin/deployment guide
-- `GUIA_INTEGRACION_LLM.md` - LLM integration guide
+### User Guides (root level)
+`GUIA_ESTUDIANTE.md`, `GUIA_DOCENTE.md`, `GUIA_ADMINISTRADOR.md`, `GUIA_INTEGRACION_LLM.md`
 
-## Agent Technical Documentation
-
-Detailed agent documentation for onboarding and deep understanding:
-
-| File | Agent | Contents |
-|------|-------|----------|
-| `explicatuto1.md` | T-IA-Cog (Tutor) | Internal architecture, 4 pedagogical rules, traffic light system, 6-phase pipeline, DB tables |
-| `explicatuto2.md` | Multi-agent Orchestration | 10-phase flow from student question to response, RACI matrix, data flow diagrams |
-| `evaluador1.md` | E-IA-Proc (Evaluator) | 7-phase evaluation pipeline, Zimmerman model, formative feedback generation, competency levels |
-| `simulador.md` | S-IA-X (Simulators) | 11 professional roles (V1+V2), competency analysis, specialized endpoints (IT-IA, IR-IA), repositories |
-| `apigateway.md` | AI Gateway | Central orchestrator (C1-C6), 11-phase processing flow, agent routing, PII sanitization, request validation |
-| `analista.md` | AR-IA (Risk Analyst) | 5 risk dimensions (RC/RE/REp/RT/RG), 18 risk types, thresholds, DB tables (risks, risk_alerts, remediation_plans) |
-| `gobernanza.md` | GOV-IA (Governance) | Institutional governance, semaphore system (VERDE/AMARILLO/ROJO), 4 unbreakable rules, PII sanitization, LTI 1.3 integration, CourseReportDB |
-| `trazabilidad.md` | TC-N4 (Traceability) | 4 trace levels (N1-N4), 6 N4 dimensions (semantic, algorithmic, cognitive, interactional, ethical, process), cognitive path reconstruction, session traceability graph |
+### Agent Documentation (`docs/Misagentes/`)
+Individual agent docs: `evaluador1.md` (E-IA-Proc), `simulador.md` (S-IA-X), `apigateway.md` (AI Gateway), `analista.md` (AR-IA), `gobernanza.md` (GOV-IA), `Flujo.md` (10-phase flow)
 
 ## Audit History
 
-| Audit | Date | Issues | Key Areas | Migration |
-|-------|------|--------|-----------|-----------|
-| Cortez | Nov 2025 | 70+ | Risk persistence, async/await, N+1 queries, GIN indexes | `add_cortez_audit_fixes.py` |
-| Cortez1 | Dec 2025 | 127 | Auth endpoints, Docker credentials, FK constraints | `add_cortez1_fixes.py` |
-| Cortez2 | Dec 2025 | 156 | Frontend pages, Pydantic schemas, Prometheus alerts | - |
-| Cortez3 | Dec 2025 | 114 | Rate limiting, CORS, CASCADE DELETE, batch loading | `add_cortez3_fixes.py` |
-| Cortez4 | Dec 2025 | 75+ | Composite indexes, race conditions, check constraints | `add_cortez4_fixes.py` |
-| Cortez5 | Dec 2025 | 38 | Temporal queries, pessimistic locking, resolved_at | `add_cortez5_fixes.py` |
-| Cortez6 | Dec 2025 | 45+ | FK constraints, range constraints, sensitive fields | `add_cortez6_fixes.py` |
-| Cortez7 | Dec 2025 | 38 | Enum unification, relationships, server defaults | `add_cortez7_fixes.py` |
-| Cortez8 | Dec 2025 | 45 | Score scales (0-10), ORM/Pydantic consistency, N4 dimensions | - |
-| Cortez10 | Dec 2025 | 24 | DB-Backend consistency, ORM fields, repository methods, schema alignment | - |
+| Audit | Issues | Key Areas |
+|-------|--------|-----------|
+| Cortez | 70+ | Risk persistence, async/await, N+1 queries, GIN indexes |
+| Cortez1 | 127 | Auth endpoints, Docker credentials, FK constraints |
+| Cortez2 | 156 | Frontend pages, Pydantic schemas, Prometheus alerts |
+| Cortez3 | 114 | Rate limiting, CORS, CASCADE DELETE, batch loading |
+| Cortez4 | 75+ | Composite indexes, race conditions, check constraints |
+| Cortez5 | 38 | Temporal queries, pessimistic locking, resolved_at |
+| Cortez6 | 45+ | FK constraints, range constraints, sensitive fields |
+| Cortez7 | 38 | Enum unification, relationships, server defaults |
+| Cortez8 | 45 | Score scales (0-10), ORM/Pydantic consistency, N4 dimensions |
+| Cortez10 | 24 | DB-Backend consistency, ORM fields, repository methods |
 
-For detailed audit information, see individual audit files: `cortez`, `cortez1` through `cortez8`, `cortez10`.
+Audit files located in root: `cortez`, `cortez1` through `cortez8`, `cortez10`. Migration scripts in `backend/database/migrations/`.

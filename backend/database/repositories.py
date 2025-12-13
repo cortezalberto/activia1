@@ -623,6 +623,134 @@ class SessionRepository:
             .count()
         )
 
+    # ==========================================================================
+    # FIX Cortez11: Missing update methods
+    # ==========================================================================
+
+    def update_simulator_type(
+        self, session_id: str, simulator_type: str
+    ) -> Optional[SessionDB]:
+        """
+        Update session simulator_type with pessimistic locking.
+
+        FIX Cortez11 2.1: Added missing method for simulator_type updates.
+
+        Args:
+            session_id: Session ID
+            simulator_type: New simulator type
+
+        Returns:
+            Updated SessionDB or None if not found
+        """
+        try:
+            stmt = select(SessionDB).where(SessionDB.id == session_id).with_for_update()
+            session = self.db.execute(stmt).scalar_one_or_none()
+
+            if session:
+                session.simulator_type = simulator_type
+                session.updated_at = utc_now()
+                self.db.commit()
+                self.db.refresh(session)
+                return session
+
+            return None
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def update_cognitive_status(
+        self, session_id: str, cognitive_status: dict
+    ) -> Optional[SessionDB]:
+        """
+        Update session cognitive status for N4 traceability.
+
+        FIX Cortez11 2.2: Added missing method for cognitive_status updates.
+
+        Args:
+            session_id: Session ID
+            cognitive_status: Cognitive status dictionary
+
+        Returns:
+            Updated SessionDB or None if not found
+        """
+        try:
+            stmt = select(SessionDB).where(SessionDB.id == session_id).with_for_update()
+            session = self.db.execute(stmt).scalar_one_or_none()
+
+            if session:
+                session.cognitive_status = cognitive_status
+                session.updated_at = utc_now()
+                self.db.commit()
+                self.db.refresh(session)
+                return session
+
+            return None
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def update_session_metrics(
+        self, session_id: str, session_metrics: dict
+    ) -> Optional[SessionDB]:
+        """
+        Update session metrics (aggregated statistics).
+
+        FIX Cortez11 2.3: Added missing method for session_metrics updates.
+
+        Args:
+            session_id: Session ID
+            session_metrics: Session metrics dictionary
+
+        Returns:
+            Updated SessionDB or None if not found
+        """
+        try:
+            stmt = select(SessionDB).where(SessionDB.id == session_id).with_for_update()
+            session = self.db.execute(stmt).scalar_one_or_none()
+
+            if session:
+                session.session_metrics = session_metrics
+                session.updated_at = utc_now()
+                self.db.commit()
+                self.db.refresh(session)
+                return session
+
+            return None
+        except Exception:
+            self.db.rollback()
+            raise
+
+    def update_learning_objective(
+        self, session_id: str, learning_objective: dict
+    ) -> Optional[SessionDB]:
+        """
+        Update session learning objective.
+
+        FIX Cortez11 2.4: Added missing method for learning_objective updates.
+
+        Args:
+            session_id: Session ID
+            learning_objective: Learning objective dictionary
+
+        Returns:
+            Updated SessionDB or None if not found
+        """
+        try:
+            stmt = select(SessionDB).where(SessionDB.id == session_id).with_for_update()
+            session = self.db.execute(stmt).scalar_one_or_none()
+
+            if session:
+                session.learning_objective = learning_objective
+                session.updated_at = utc_now()
+                self.db.commit()
+                self.db.refresh(session)
+                return session
+
+            return None
+        except Exception:
+            self.db.rollback()
+            raise
+
 
 class TraceRepository:
     """Repository for cognitive trace operations"""
@@ -3589,6 +3717,8 @@ class StudentProfileRepository:
     Repository for student profile operations (Cortez3 Fix 3.1)
 
     Manages student profiles with analytics and risk metrics.
+
+    FIX Cortez11: Aligned field names with ORM StudentProfileDB
     """
 
     def __init__(self, db_session: Session):
@@ -3598,10 +3728,10 @@ class StudentProfileRepository:
         self,
         student_id: str,
         user_id: Optional[str] = None,
-        name: str = "",
-        email: str = "",
-        academic_program: Optional[str] = None,
-        current_semester: Optional[int] = None,
+        name: Optional[str] = None,
+        email: Optional[str] = None,
+        preferred_language: str = "es",
+        cognitive_preferences: Optional[Dict[str, Any]] = None,
     ) -> StudentProfileDB:
         """
         Create a new student profile.
@@ -3611,11 +3741,14 @@ class StudentProfileRepository:
             user_id: Optional user ID for authenticated students
             name: Student name
             email: Student email
-            academic_program: Academic program/major
-            current_semester: Current semester number
+            preferred_language: Preferred language (default: "es")
+            cognitive_preferences: Cognitive preferences dict
 
         Returns:
             Created StudentProfileDB instance
+
+        FIX Cortez11: Removed non-existent fields (academic_program, current_semester),
+        aligned with actual ORM fields
         """
         profile = StudentProfileDB(
             id=str(uuid4()),
@@ -3623,12 +3756,25 @@ class StudentProfileRepository:
             user_id=user_id,
             name=name,
             email=email,
-            academic_program=academic_program,
-            current_semester=current_semester,
+            preferred_language=preferred_language,
+            cognitive_preferences=cognitive_preferences or {},
+            # Analytics - initialized to defaults
             total_sessions=0,
-            avg_ai_dependency=0.0,
-            identified_risks=[],
-            competency_evolution={},
+            total_interactions=0,
+            average_ai_dependency=0.0,
+            average_competency_level=None,
+            average_competency_score=None,
+            # Risk profile
+            total_risks=0,
+            critical_risks=0,
+            risk_trends={},
+            # Progress tracking
+            competency_evolution=[],
+            last_activity_date=None,
+            learning_patterns={},
+            competency_levels={},
+            strengths=[],
+            areas_for_improvement=[],
         )
         self.db.add(profile)
         self.db.commit()
@@ -3681,19 +3827,31 @@ class StudentProfileRepository:
         self,
         student_id: str,
         total_sessions: int,
-        avg_ai_dependency: float,
-        identified_risks: List[str],
-        competency_evolution: Dict[str, Any],
+        total_interactions: int,
+        average_ai_dependency: float,
+        total_risks: int = 0,
+        critical_risks: int = 0,
+        risk_trends: Optional[Dict[str, Any]] = None,
+        competency_evolution: Optional[List[Any]] = None,
+        average_competency_level: Optional[str] = None,
+        average_competency_score: Optional[float] = None,
     ) -> Optional[StudentProfileDB]:
         """
         Update student analytics metrics.
 
+        FIX Cortez11: Aligned with ORM field names.
+
         Args:
             student_id: Student identifier
             total_sessions: Total number of sessions
-            avg_ai_dependency: Average AI dependency score (0.0-1.0)
-            identified_risks: List of identified risk types
-            competency_evolution: Evolution of competencies over time
+            total_interactions: Total number of interactions
+            average_ai_dependency: Average AI dependency score (0.0-1.0)
+            total_risks: Total number of risks detected
+            critical_risks: Number of critical risks
+            risk_trends: Risk trends dictionary
+            competency_evolution: Evolution of competencies over time (list)
+            average_competency_level: Average competency level string
+            average_competency_score: Average competency score (0-10)
 
         Returns:
             Updated StudentProfileDB or None if not found
@@ -3703,9 +3861,19 @@ class StudentProfileRepository:
             return None
 
         profile.total_sessions = total_sessions
-        profile.avg_ai_dependency = avg_ai_dependency
-        profile.identified_risks = identified_risks
-        profile.competency_evolution = competency_evolution
+        profile.total_interactions = total_interactions
+        profile.average_ai_dependency = average_ai_dependency
+        profile.total_risks = total_risks
+        profile.critical_risks = critical_risks
+        if risk_trends is not None:
+            profile.risk_trends = risk_trends
+        if competency_evolution is not None:
+            profile.competency_evolution = competency_evolution
+        if average_competency_level is not None:
+            profile.average_competency_level = average_competency_level
+        if average_competency_score is not None:
+            profile.average_competency_score = average_competency_score
+        profile.last_activity_date = utc_now()
         profile.updated_at = utc_now()
 
         self.db.commit()
@@ -3716,7 +3884,7 @@ class StudentProfileRepository:
             extra={
                 "student_id": student_id,
                 "total_sessions": total_sessions,
-                "avg_ai_dependency": avg_ai_dependency
+                "average_ai_dependency": average_ai_dependency
             }
         )
         return profile
@@ -3728,6 +3896,8 @@ class StudentProfileRepository:
         """
         Get students with high AI dependency risk.
 
+        FIX Cortez11: Uses average_ai_dependency instead of avg_ai_dependency.
+
         Args:
             ai_dependency_threshold: Minimum AI dependency score to consider at-risk
 
@@ -3736,21 +3906,24 @@ class StudentProfileRepository:
         """
         return (
             self.db.query(StudentProfileDB)
-            .filter(StudentProfileDB.avg_ai_dependency >= ai_dependency_threshold)
-            .order_by(desc(StudentProfileDB.avg_ai_dependency))
+            .filter(StudentProfileDB.average_ai_dependency >= ai_dependency_threshold)
+            .order_by(desc(StudentProfileDB.average_ai_dependency))
             .all()
         )
 
-    def get_by_academic_program(
+    def get_by_competency_level(
         self,
-        academic_program: str,
+        competency_level: str,
         limit: int = 100
     ) -> List[StudentProfileDB]:
         """
-        Get students by academic program.
+        Get students by average competency level.
+
+        FIX Cortez11: Replaced get_by_academic_program (non-existent field)
+        with get_by_competency_level.
 
         Args:
-            academic_program: Academic program/major
+            competency_level: Competency level (e.g., "basico", "intermedio", "avanzado")
             limit: Maximum number of records
 
         Returns:
@@ -3758,7 +3931,7 @@ class StudentProfileRepository:
         """
         return (
             self.db.query(StudentProfileDB)
-            .filter(StudentProfileDB.academic_program == academic_program)
+            .filter(StudentProfileDB.average_competency_level == competency_level)
             .order_by(desc(StudentProfileDB.created_at))
             .limit(limit)
             .all()
@@ -3769,18 +3942,28 @@ class StudentProfileRepository:
         student_id: str,
         name: Optional[str] = None,
         email: Optional[str] = None,
-        academic_program: Optional[str] = None,
-        current_semester: Optional[int] = None,
+        preferred_language: Optional[str] = None,
+        cognitive_preferences: Optional[Dict[str, Any]] = None,
+        learning_patterns: Optional[Dict[str, Any]] = None,
+        competency_levels: Optional[Dict[str, str]] = None,
+        strengths: Optional[List[str]] = None,
+        areas_for_improvement: Optional[List[str]] = None,
     ) -> Optional[StudentProfileDB]:
         """
         Update student profile information.
+
+        FIX Cortez11: Aligned with ORM fields, removed non-existent fields.
 
         Args:
             student_id: Student identifier
             name: New name (optional)
             email: New email (optional)
-            academic_program: New academic program (optional)
-            current_semester: New semester (optional)
+            preferred_language: Preferred language (optional)
+            cognitive_preferences: Cognitive preferences dict (optional)
+            learning_patterns: Learning patterns dict (optional)
+            competency_levels: Competency levels by area (optional)
+            strengths: List of identified strengths (optional)
+            areas_for_improvement: List of areas needing improvement (optional)
 
         Returns:
             Updated StudentProfileDB or None if not found
@@ -3793,10 +3976,18 @@ class StudentProfileRepository:
             profile.name = name
         if email is not None:
             profile.email = email
-        if academic_program is not None:
-            profile.academic_program = academic_program
-        if current_semester is not None:
-            profile.current_semester = current_semester
+        if preferred_language is not None:
+            profile.preferred_language = preferred_language
+        if cognitive_preferences is not None:
+            profile.cognitive_preferences = cognitive_preferences
+        if learning_patterns is not None:
+            profile.learning_patterns = learning_patterns
+        if competency_levels is not None:
+            profile.competency_levels = competency_levels
+        if strengths is not None:
+            profile.strengths = strengths
+        if areas_for_improvement is not None:
+            profile.areas_for_improvement = areas_for_improvement
 
         profile.updated_at = utc_now()
         self.db.commit()
