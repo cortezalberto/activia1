@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api.legacy';
+import { sessionsService, healthService } from '../services/api';
 import { Session, HealthStatus } from '../types';
 import {
   Sparkles,
@@ -35,22 +35,40 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    const abortController = new AbortController();
+
     const fetchData = async () => {
       try {
+        // FIX 2.5: Correct signature - sessionsService.list(studentId, pagination?)
         const [sessionsRes, healthRes] = await Promise.all([
-          api.getSessions(user?.id),
-          api.getHealth()
+          sessionsService.list(user?.id || ''),
+          healthService.check()
         ]);
-        setSessions(sessionsRes || []);
-        setHealth(healthRes);
+
+        // Only update state if component is still mounted
+        if (!abortController.signal.aborted) {
+          // FIX 2.5: Extract data array from paginated response
+          setSessions(sessionsRes?.data || []);
+          setHealth(healthRes);
+        }
       } catch (error) {
-        console.error('Error fetching dashboard data:', error);
+        // Don't log errors if the request was aborted
+        if (!abortController.signal.aborted) {
+          console.error('Error fetching dashboard data:', error);
+        }
       } finally {
-        setIsLoading(false);
+        if (!abortController.signal.aborted) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchData();
+
+    // Cleanup: abort pending requests when component unmounts
+    return () => {
+      abortController.abort();
+    };
   }, [user]);
 
   const activeSessions = sessions.filter(s => s.status === 'active').length;
@@ -61,8 +79,9 @@ export default function DashboardPage() {
     {
       title: 'Sesiones Activas',
       value: activeSessions,
-      change: '+2 esta semana',
-      changeType: 'positive',
+      // FIX 4.6: Use real data instead of hardcoded mock
+      change: activeSessions > 0 ? 'En progreso' : 'Sin sesiones',
+      changeType: activeSessions > 0 ? 'positive' : 'neutral',
       icon: Activity,
       color: 'from-green-500 to-emerald-600'
     },
@@ -84,9 +103,10 @@ export default function DashboardPage() {
     },
     {
       title: 'Progreso General',
-      value: '78%',
-      change: '+5% este mes',
-      changeType: 'positive',
+      // FIX 4.6: Calculate from real data instead of hardcoded mock
+      value: completedSessions > 0 ? `${Math.round((completedSessions / Math.max(sessions.length, 1)) * 100)}%` : '0%',
+      change: `${sessions.length} sesiones`,
+      changeType: sessions.length > 0 ? 'neutral' : 'neutral',
       icon: TrendingUp,
       color: 'from-orange-500 to-red-600'
     }

@@ -2,6 +2,11 @@
  * Sistema de caché LRU con persistencia y TTL
  */
 
+// Development-only logging
+const isDev = import.meta.env.DEV;
+const devLog = (message: string) => { if (isDev) console.log(message); };
+const devWarn = (message: string, ...args: any[]) => { if (isDev) console.warn(message, ...args); };
+
 interface CacheEntry<T> {
   value: T;
   expiry: number;
@@ -137,7 +142,7 @@ export class CacheManager<T = any> {
     toDelete.forEach(key => this.delete(key));
 
     if (toDelete.length > 0) {
-      console.log(`[Cache] Cleaned up ${toDelete.length} expired entries`);
+      devLog(`[Cache] Cleaned up ${toDelete.length} expired entries`);
     }
   }
 
@@ -153,7 +158,7 @@ export class CacheManager<T = any> {
 
       localStorage.setItem(this.storageKey, JSON.stringify(entries));
     } catch (error) {
-      console.warn('[Cache] Failed to persist to storage:', error);
+      devWarn('[Cache] Failed to persist to storage:', error);
     }
   }
 
@@ -178,9 +183,9 @@ export class CacheManager<T = any> {
         }
       });
 
-      console.log(`[Cache] Loaded ${this.cache.size} entries from storage`);
+      devLog(`[Cache] Loaded ${this.cache.size} entries from storage`);
     } catch (error) {
-      console.warn('[Cache] Failed to load from storage:', error);
+      devWarn('[Cache] Failed to load from storage:', error);
     }
   }
 

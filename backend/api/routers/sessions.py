@@ -12,7 +12,7 @@ import logging
 
 from ...database.repositories import SessionRepository, TraceRepository, RiskRepository, EvaluationRepository
 from ...database.models import SessionDB, CognitiveTraceDB, RiskDB, EvaluationDB
-from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository
+from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository, get_current_user
 from ..schemas.session import (
     SessionCreate,
     SessionResponse,
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 async def create_session(
     session_data: SessionCreate,
     session_repo: SessionRepository = Depends(get_session_repository),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[SessionResponse]:
     """
     Crea una nueva sesión de aprendizaje.
@@ -59,6 +60,17 @@ async def create_session(
             "mode": "TUTOR"
         }
     """
+    # FIX 10.17 Cortez10: Validate simulator_type when mode is SIMULATOR
+    if session_data.mode.value == "SIMULATOR" and not session_data.simulator_type:
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=400,
+            detail="simulator_type is required when mode is SIMULATOR. "
+                   "Valid values: product_owner, scrum_master, tech_interviewer, "
+                   "incident_responder, client, devsecops, senior_dev, qa_engineer, "
+                   "security_auditor, tech_lead, demanding_client"
+        )
+
     # Crear sesión en la base de datos
     # Convertir enum a string para la BD
     db_session = session_repo.create(
@@ -106,6 +118,7 @@ async def list_sessions(
     page_size: int = Query(DEFAULT_PAGE_SIZE, ge=MIN_PAGE_SIZE, le=MAX_PAGE_SIZE, description="Elementos por página"),
     session_repo: SessionRepository = Depends(get_session_repository),
     db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ) -> PaginatedResponse[SessionResponse]:
     """
     Lista sesiones con filtros y paginación.
@@ -221,22 +234,20 @@ async def get_session(
     Raises:
         SessionNotFoundError: Si la sesión no existe
     """
-    # Buscar sesión
-    db_session = session_repo.get_by_id(session_id)
+    # FIX N+1 #3: Usar eager loading para cargar session, traces y risks en pocas queries
+    db_session = session_repo.get_by_id(session_id, load_relations=True)
     if not db_session:
         raise SessionNotFoundError(session_id)
 
-    # Obtener trazas de la sesión (necesarias para resumen y AI dependency)
-    traces = trace_repo.get_by_session(session_id)
+    # Usar relaciones eager-loaded (ya cargadas, no generan queries adicionales)
+    traces = db_session.traces
+    risks = db_session.risks
 
     # Calcular resumen de trazas por nivel
     traces_summary = {}
     for trace in traces:
         level = trace.trace_level
         traces_summary[level] = traces_summary.get(level, 0) + 1
-
-    # Obtener riesgos de la sesión (necesarios para resumen)
-    risks = risk_repo.get_by_session(session_id)
 
     # Calcular resumen de riesgos por tipo
     risks_summary = {}
@@ -245,7 +256,8 @@ async def get_session(
         risks_summary[risk_type] = risks_summary.get(risk_type, 0) + 1
 
     # Calcular score de dependencia de IA (promedio de ai_involvement en trazas)
-    ai_dependency_score = None
+    # FIX FLUJO2-2: Default a 0.0 en lugar de None para evitar errores en frontend
+    ai_dependency_score = 0.0
     if traces:
         ai_involvements = [t.ai_involvement for t in traces if t.ai_involvement is not None]
         if ai_involvements:
@@ -289,6 +301,7 @@ async def update_session(
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[SessionResponse]:
     """
     Actualiza una sesión existente.
@@ -319,8 +332,10 @@ async def update_session(
         # Convertir enum a string
         status_value = session_update.status.value
 
-        # Si el estado es completed o aborted, marcar como finalizada
-        if status_value in ["completed", "aborted"]:
+        # FIX 10.16 Cortez10: Use constant for terminal statuses instead of hardcoded list
+        # Terminal statuses are those that end a session
+        TERMINAL_STATUSES = {"completed", "aborted", "abandoned"}
+        if status_value in TERMINAL_STATUSES:
             success = session_repo.end_session(session_id)
             if success:
                 db_session = session_repo.get_by_id(session_id)
@@ -442,6 +457,7 @@ async def delete_session(
     session_id: str,
     session_repo: SessionRepository = Depends(get_session_repository),
     db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Elimina una sesión y todos sus datos relacionados.
@@ -496,6 +512,7 @@ async def get_session_history(
     status: Optional[str] = Query(None, description="Filtrar por estado (ACTIVE, COMPLETED, etc.)"),
     min_competency: Optional[str] = Query(None, description="Competencia mínima (INICIAL, INTERMEDIO, AVANZADO)"),
     db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[SessionHistoryResponse]:
     """
     Obtiene el historial de sesiones de un estudiante con filtros y agregaciones.
@@ -531,6 +548,21 @@ async def get_session_history(
     Example:
         GET /api/v1/sessions/history/student_001?start_date=2025-11-01&end_date=2025-11-30&activity_id=prog2_tp1
     """
+    # FIX 3.2: Validate date range
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="start_date must be before end_date"
+        )
+
+    # FIX 3.2: Validate min_competency
+    valid_competencies = ["INICIAL", "INTERMEDIO", "AVANZADO", "EXPERTO"]
+    if min_competency and min_competency.upper() not in valid_competencies:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"min_competency must be one of {valid_competencies}"
+        )
+
     logger.info(
         f"Fetching session history for student: {student_id}",
         extra={
@@ -618,7 +650,8 @@ async def get_session_history(
                 pass  # Si el nivel no es válido, incluir la sesión
 
         # Calcular AI dependency score promedio
-        ai_dependency_score = None
+        # FIX FLUJO2-2: Default a 0.0 en lugar de None
+        ai_dependency_score = 0.0
         if sess.traces:
             ai_scores = [t.ai_involvement for t in sess.traces if t.ai_involvement is not None]
             if ai_scores:

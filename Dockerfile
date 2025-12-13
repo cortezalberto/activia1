@@ -19,7 +19,7 @@
 # ============================================================================
 # STAGE 1: Builder - Instalar dependencias
 # ============================================================================
-FROM python:3.11-slim as builder
+FROM python:3.11.9-slim as builder
 
 # Metadata
 LABEL maintainer="Alberto Cortez <alberto.cortez@example.com>"
@@ -51,7 +51,7 @@ RUN pip install --user --no-cache-dir -r requirements.txt
 # ============================================================================
 # STAGE 2: Runtime - Imagen final ligera
 # ============================================================================
-FROM python:3.11-slim
+FROM python:3.11.9-slim
 
 # Variables de entorno para Python
 ENV PYTHONUNBUFFERED=1 \
@@ -74,9 +74,10 @@ WORKDIR /app
 # Copiar dependencias instaladas desde builder al home del appuser
 COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
 
-# Copiar código fuente
+# Copiar código fuente (NO copiar .env - debe proporcionarse via --env-file o docker-compose)
 COPY --chown=appuser:appuser backend/ backend/
-COPY --chown=appuser:appuser .env.example .env
+# SECURITY: Do NOT copy .env.example into the image - environment variables must be
+# provided at runtime via --env-file or docker-compose environment section
 
 # Crear directorio para base de datos SQLite (si se usa)
 RUN mkdir -p /app/data && chown appuser:appuser /app/data

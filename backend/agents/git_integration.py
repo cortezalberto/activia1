@@ -136,7 +136,11 @@ class GitIntegrationAgent:
             is_merge=len(commit.parents) > 1,
             is_revert="revert" in commit.message.lower(),
             detected_patterns=detected_patterns,
-            complexity_delta=None,  # TODO: Implement cyclomatic complexity analysis
+            # TODO(TECH-DEBT): Implement cyclomatic complexity analysis
+            # Requires: radon library (pip install radon)
+            # Use: radon.complexity.cc_visit() on Python files
+            # Calculate delta between parent commit and current
+            complexity_delta=None,
             related_cognitive_traces=correlation["related_trace_ids"],
             cognitive_state_during_commit=correlation.get("cognitive_state"),
             time_since_last_interaction_minutes=correlation.get(
@@ -626,7 +630,8 @@ class GitIntegrationAgent:
                 # Extract first branch name
                 return branches.split('\n')[0].strip().lstrip('* ')
             return "unknown"
-        except Exception:
+        except (GitCommandError, AttributeError, IndexError) as e:
+            logger.debug(f"Failed to get current branch: {e}")
             return "unknown"
 
     def _get_remote_url(self, repo: Repo) -> Optional[str]:
@@ -635,5 +640,6 @@ class GitIntegrationAgent:
             if repo.remotes:
                 return repo.remotes.origin.url
             return None
-        except Exception:
+        except (GitCommandError, AttributeError) as e:
+            logger.debug(f"Failed to get remote URL: {e}")
             return None

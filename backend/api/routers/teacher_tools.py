@@ -10,25 +10,31 @@ from typing import List, Dict, Any
 from collections import defaultdict
 from datetime import datetime
 
-from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository
+from backend.core.constants import utc_now
+from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository, require_teacher_role
 from ..schemas.common import APIResponse, PaginationParams
 from ...database.repositories import SessionRepository, TraceRepository, RiskRepository
 
 router = APIRouter(prefix="/teacher", tags=["Teacher Tools"])
 
 
+# FIX EP-6: Maximum number of students for comparison to prevent performance issues
+MAX_STUDENTS_COMPARE = 50
+
+
 @router.get(
     "/students/compare",
     summary="Comparar procesos cognitivos de múltiples estudiantes",
-    description="Compara los caminos cognitivos de diferentes estudiantes en la misma actividad (HU-DOC-003)"
+    description="Compara los caminos cognitivos de diferentes estudiantes en la misma actividad (HU-DOC-003). Requiere rol teacher."
 )
 async def compare_students(
     activity_id: str = Query(..., description="ID de la actividad"),
-    student_ids: List[str] = Query(None, description="IDs específicos de estudiantes (opcional)"),
+    student_ids: List[str] = Query(None, description=f"IDs específicos de estudiantes (opcional, máximo {MAX_STUDENTS_COMPARE})"),
     db: Session = Depends(get_db),
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    current_user: dict = Depends(require_teacher_role),
 ) -> APIResponse[Dict[str, Any]]:
     """
     Compara los procesos cognitivos de múltiples estudiantes en la misma actividad.
@@ -49,6 +55,13 @@ async def compare_students(
     GET /api/v1/teacher/students/compare?activity_id=prog2_tp1_colas&student_ids=student_001&student_ids=student_002
     ```
     """
+    # FIX EP-6: Validate student_ids limit to prevent performance issues
+    if student_ids and len(student_ids) > MAX_STUDENTS_COMPARE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Too many student_ids provided. Maximum allowed: {MAX_STUDENTS_COMPARE}, received: {len(student_ids)}"
+        )
+
     # Obtener todas las sesiones de la actividad
     all_sessions = session_repo.get_by_activity(activity_id)
 
@@ -168,7 +181,7 @@ async def compare_students(
 @router.get(
     "/alerts",
     summary="Obtener alertas en tiempo real",
-    description="Obtiene alertas de estudiantes con dificultades o riesgos críticos (HU-DOC-004)"
+    description="Obtiene alertas de estudiantes con dificultades o riesgos críticos (HU-DOC-004). Requiere rol teacher."
 )
 async def get_teacher_alerts(
     severity: str = Query("all", description="Filtro por severidad: all, critical, high, medium"),
@@ -176,6 +189,7 @@ async def get_teacher_alerts(
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    current_user: dict = Depends(require_teacher_role),
 ) -> APIResponse[Dict[str, Any]]:
     """
     Obtiene alertas en tiempo real de estudiantes que necesitan intervención pedagógica.
@@ -216,7 +230,7 @@ async def get_teacher_alerts(
         ai_dependency_avg = sum(ai_involvements) / len(ai_involvements) if ai_involvements else 0.0
 
         # Calcular duración de la sesión
-        duration_hours = (datetime.utcnow() - session.start_time).total_seconds() / 3600.0
+        duration_hours = (utc_now() - session.start_time).total_seconds() / 3600.0
 
         # Determinar si genera alerta
         alert_reasons = []
@@ -277,7 +291,7 @@ async def get_teacher_alerts(
                     "duration_hours": round(duration_hours, 2),
                     "total_interactions": len(traces)
                 },
-                "timestamp": datetime.utcnow().isoformat()
+                "timestamp": utc_now().isoformat()
             })
 
     # Ordenar por severidad
@@ -302,12 +316,13 @@ async def get_teacher_alerts(
 @router.post(
     "/alerts/{alert_id}/acknowledge",
     summary="Marcar alerta como atendida",
-    description="Marca una alerta como atendida por el docente"
+    description="Marca una alerta como atendida por el docente. Requiere rol teacher."
 )
 async def acknowledge_alert(
     alert_id: str,
     notes: str = Query(None, description="Notas del docente sobre la intervención"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_teacher_role),
 ) -> APIResponse[Dict[str, Any]]:
     """
     Marca una alerta como atendida y opcionalmente agrega notas.
@@ -319,7 +334,7 @@ async def acknowledge_alert(
         success=True,
         data={
             "alert_id": alert_id,
-            "acknowledged_at": datetime.utcnow().isoformat(),
+            "acknowledged_at": utc_now().isoformat(),
             "notes": notes or "Sin notas"
         },
         message=f"Alerta {alert_id} marcada como atendida"

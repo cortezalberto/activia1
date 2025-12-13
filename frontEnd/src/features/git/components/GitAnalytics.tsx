@@ -1,8 +1,9 @@
 /**
  * Git Analytics Dashboard - Métricas de commits y colaboración
  */
-import React, { useState, useEffect } from 'react';
-import { httpClient } from '@/core/http/HttpClient';
+// FIX 2.2 & 7.1: Use proper service pattern and add useCallback (Cortez2 audit)
+import React, { useState, useEffect, useCallback } from 'react';
+import { gitService } from '../../../services/api';
 import { useToast } from '@/shared/components/Toast/Toast';
 import './GitAnalytics.css';
 
@@ -64,15 +65,13 @@ export const GitAnalytics: React.FC = () => {
   const [period, setPeriod] = useState<Period>('30d');
   const { showToast } = useToast();
 
-  useEffect(() => {
-    loadAnalytics();
-  }, [period]);
-
-  const loadAnalytics = async () => {
+  // FIX 7.1: Use useCallback for stable reference (Cortez2 audit)
+  const loadAnalytics = useCallback(async () => {
     setLoading(true);
 
     try {
-      const response = await httpClient.get<GitAnalyticsData>(`/git/analytics?period=${period}`);
+      // FIX 2.2: Use gitService instead of httpClient directly
+      const response = await gitService.getAnalytics(period);
       setData(response);
     } catch (error: any) {
       showToast(`Error cargando analytics: ${error.message}`, 'error');
@@ -80,7 +79,11 @@ export const GitAnalytics: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [period, showToast]);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
 
   const formatNumber = (num: number): string => {
     if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;

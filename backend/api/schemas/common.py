@@ -1,10 +1,23 @@
 """
 Schemas comunes para la API REST
+FIX 7.4 Cortez8: Agregados type aliases para IDs
 """
 import re
 from datetime import datetime
 from typing import Any, Dict, Generic, List, Optional, TypeVar
 from pydantic import BaseModel, Field
+
+
+# FIX 7.4 Cortez8: Type aliases for common ID patterns
+# Usage: from .common import SessionId, StudentId
+# Note: These are documentation hints, not runtime validators
+SessionId = str  # UUID format: 550e8400-e29b-41d4-a716-446655440000
+StudentId = str  # max 100 chars
+ActivityId = str  # max 100 chars
+UserId = str  # UUID format, max 36 chars
+TraceId = str  # UUID format
+RiskId = str  # UUID format
+EvaluationId = str  # UUID format
 
 
 DataT = TypeVar("DataT")

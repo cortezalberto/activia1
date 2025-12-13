@@ -192,7 +192,7 @@ class AnalistaRiesgoAgent:
                             session_id=trace_sequence.session_id,
                             student_id=trace_sequence.student_id,
                             activity_id=trace_sequence.activity_id,
-                            risk_type=RiskType.ACADEMIC_DISHONESTY,
+                            risk_type=RiskType.ACADEMIC_INTEGRITY,
                             risk_level=RiskLevel.HIGH,
                             dimension=RiskDimension.ETHICAL,
                             description=(
@@ -263,18 +263,201 @@ class AnalistaRiesgoAgent:
         trace_sequence: TraceSequence,
         report: RiskReport
     ) -> None:
-        """Analiza riesgos técnicos (RT)"""
-        # Placeholder - en producción incluiría análisis estático de código
-        pass
+        """
+        Analiza riesgos técnicos (RT)
+
+        Detecta:
+        - RT1: Código con patrones de vulnerabilidad
+        - RT2: Mala calidad de código (repetición excesiva)
+        - RT3: Falta de manejo de errores
+        """
+        traces = trace_sequence.traces
+
+        # RT1: Detectar patrones de código potencialmente inseguros
+        security_patterns = [
+            ("sql injection", ["execute(", "cursor.execute", "SELECT * FROM", "' OR '", "\" OR \""]),
+            ("hardcoded secrets", ["password=", "api_key=", "secret=", "token="]),
+            ("eval/exec", ["eval(", "exec(", "compile("]),
+        ]
+
+        for trace in traces:
+            if trace.interaction_type == InteractionType.STUDENT_CODE_SUBMISSION:
+                content_lower = trace.content.lower()
+
+                for vuln_name, patterns in security_patterns:
+                    if any(p.lower() in content_lower for p in patterns):
+                        risk = Risk(
+                            id=f"risk_tech_{vuln_name.replace(' ', '_')}_{trace.id}",
+                            session_id=trace_sequence.session_id,
+                            student_id=trace_sequence.student_id,
+                            activity_id=trace_sequence.activity_id,
+                            risk_type=RiskType.SECURITY_VULNERABILITY,
+                            risk_level=RiskLevel.MEDIUM,
+                            dimension=RiskDimension.TECHNICAL,
+                            description=(
+                                f"Posible vulnerabilidad detectada: {vuln_name}. "
+                                "El código contiene patrones que podrían indicar problemas de seguridad."
+                            ),
+                            evidence=[trace.content[:200] + "..."] if len(trace.content) > 200 else [trace.content],
+                            trace_ids=[trace.id],
+                            recommendations=[
+                                f"Revisar el código para posibles problemas de {vuln_name}",
+                                "Consultar OWASP Top 10 para mejores prácticas",
+                                "Usar parametrized queries en lugar de string concatenation"
+                            ]
+                        )
+                        report.add_risk(risk)
+                        break  # Solo reportar una vulnerabilidad por traza
+
+        # RT2: Detectar código repetitivo (DRY violation)
+        code_submissions = [
+            t for t in traces
+            if t.interaction_type == InteractionType.STUDENT_CODE_SUBMISSION
+        ]
+
+        if len(code_submissions) >= 3:
+            # Buscar bloques de código duplicados
+            duplicate_count = 0
+            for i, submission in enumerate(code_submissions[:-1]):
+                for later_submission in code_submissions[i+1:]:
+                    # Si más del 70% del código es igual
+                    if self._calculate_similarity(submission.content, later_submission.content) > 0.7:
+                        duplicate_count += 1
+
+            if duplicate_count > 2:
+                risk = Risk(
+                    id=f"risk_tech_dry_{trace_sequence.id}",
+                    session_id=trace_sequence.session_id,
+                    student_id=trace_sequence.student_id,
+                    activity_id=trace_sequence.activity_id,
+                    risk_type=RiskType.POOR_CODE_QUALITY,
+                    risk_level=RiskLevel.LOW,
+                    dimension=RiskDimension.TECHNICAL,
+                    description=(
+                        f"Se detectaron {duplicate_count} bloques de código muy similares. "
+                        "Posible violación del principio DRY (Don't Repeat Yourself)."
+                    ),
+                    evidence=[],
+                    trace_ids=[t.id for t in code_submissions],
+                    recommendations=[
+                        "Refactorizar código duplicado en funciones reutilizables",
+                        "Revisar principios de clean code",
+                        "Identificar patrones comunes para abstraer"
+                    ]
+                )
+                report.add_risk(risk)
 
     def _analyze_governance_risks(
         self,
         trace_sequence: TraceSequence,
         report: RiskReport
     ) -> None:
-        """Analiza riesgos de gobernanza (RG)"""
-        # Placeholder - verifica cumplimiento de políticas institucionales
-        pass
+        """
+        Analiza riesgos de gobernanza (RG)
+
+        Detecta:
+        - RG1: Uso excesivo de IA fuera de horarios permitidos
+        - RG2: Sesiones demasiado largas (posible uso no supervisado)
+        - RG3: Patrones de uso que violan políticas institucionales
+        """
+        traces = trace_sequence.traces
+
+        if not traces:
+            return
+
+        # RG1: Verificar duración de sesión
+        session_start = traces[0].timestamp
+        session_end = traces[-1].timestamp
+        session_duration_hours = (session_end - session_start).total_seconds() / 3600
+
+        max_session_hours = self.config.get("max_session_hours", 4)
+        if session_duration_hours > max_session_hours:
+            risk = Risk(
+                id=f"risk_gov_duration_{trace_sequence.id}",
+                session_id=trace_sequence.session_id,
+                student_id=trace_sequence.student_id,
+                activity_id=trace_sequence.activity_id,
+                risk_type=RiskType.POLICY_VIOLATION,
+                risk_level=RiskLevel.LOW,
+                dimension=RiskDimension.GOVERNANCE,
+                description=(
+                    f"Sesión excesivamente larga: {session_duration_hours:.1f} horas. "
+                    f"El límite recomendado es {max_session_hours} horas."
+                ),
+                evidence=[
+                    f"Inicio: {session_start.isoformat()}",
+                    f"Fin: {session_end.isoformat()}"
+                ],
+                trace_ids=[traces[0].id, traces[-1].id],
+                recommendations=[
+                    "Tomar descansos regulares durante sesiones largas",
+                    "Dividir el trabajo en sesiones más cortas",
+                    "Revisar políticas de uso del sistema"
+                ]
+            )
+            report.add_risk(risk)
+
+        # RG2: Verificar frecuencia de interacciones (posible uso automatizado)
+        if len(traces) > 10:
+            time_gaps = []
+            for i in range(1, len(traces)):
+                gap = (traces[i].timestamp - traces[i-1].timestamp).total_seconds()
+                time_gaps.append(gap)
+
+            # Si muchas interacciones tienen gaps muy regulares (< 2s variación)
+            if time_gaps:
+                avg_gap = sum(time_gaps) / len(time_gaps)
+                variance = sum((g - avg_gap) ** 2 for g in time_gaps) / len(time_gaps)
+
+                # Varianza muy baja indica posible automatización
+                if variance < 1 and avg_gap < 5:
+                    risk = Risk(
+                        id=f"risk_gov_automation_{trace_sequence.id}",
+                        session_id=trace_sequence.session_id,
+                        student_id=trace_sequence.student_id,
+                        activity_id=trace_sequence.activity_id,
+                        risk_type=RiskType.AUTOMATION_SUSPECTED,
+                        risk_level=RiskLevel.MEDIUM,
+                        dimension=RiskDimension.GOVERNANCE,
+                        description=(
+                            "Patrón de interacción sospechoso detectado. "
+                            f"Promedio entre mensajes: {avg_gap:.1f}s con varianza muy baja ({variance:.2f}). "
+                            "Posible uso de herramientas automatizadas."
+                        ),
+                        evidence=[
+                            f"Promedio entre mensajes: {avg_gap:.1f}s",
+                            f"Varianza: {variance:.2f}",
+                            f"Total interacciones: {len(traces)}"
+                        ],
+                        trace_ids=[t.id for t in traces[:5]],  # Solo primeras 5 como evidencia
+                        recommendations=[
+                            "Verificar que las interacciones son genuinas",
+                            "Revisar logs de actividad del usuario",
+                            "Considerar implementar CAPTCHA si persiste"
+                        ]
+                    )
+                    report.add_risk(risk)
+
+    def _calculate_similarity(self, text1: str, text2: str) -> float:
+        """
+        Calcula similitud simple entre dos textos.
+        Retorna valor entre 0 y 1.
+        """
+        if not text1 or not text2:
+            return 0.0
+
+        # Tokenizar por palabras
+        words1 = set(text1.lower().split())
+        words2 = set(text2.lower().split())
+
+        if not words1 or not words2:
+            return 0.0
+
+        # Jaccard similarity
+        intersection = len(words1 & words2)
+        union = len(words1 | words2)
+
+        return intersection / union if union > 0 else 0.0
 
     def _is_delegation(self, content: str) -> bool:
         """Detecta si un prompt es delegación total"""

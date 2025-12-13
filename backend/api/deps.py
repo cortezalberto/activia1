@@ -431,12 +431,19 @@ async def get_current_active_user(
     Raises:
         HTTPException: Si el usuario está inactivo
     """
-    # TODO: Verificar en base de datos si el usuario está activo
-    # if not current_user.get("is_active", True):
-    #     raise HTTPException(
-    #         status_code=status.HTTP_403_FORBIDDEN,
-    #         detail="Inactive user"
-    #     )
+    # Verificar si el usuario está activo (desde el token JWT o verificación adicional)
+    if not current_user.get("is_active", True):
+        logger.warning(
+            "Inactive user attempted access",
+            extra={
+                "user_id": current_user.get("user_id"),
+                "email": current_user.get("email"),
+            }
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive. Please contact an administrator."
+        )
 
     return current_user
 
@@ -469,6 +476,88 @@ async def require_role(required_role: str):
         return current_user
 
     return role_checker
+
+
+async def require_teacher_role(
+    current_user: dict = Depends(get_current_user)
+) -> dict:
+    """
+    Dependency to verify user has teacher/instructor role.
+
+    Raises:
+        HTTPException 403: If user is not a teacher
+    """
+    user_roles = current_user.get("roles", [])
+    if "teacher" not in user_roles and "instructor" not in user_roles and "admin" not in user_roles:
+        logger.warning(
+            "Unauthorized teacher access attempt",
+            extra={
+                "user_id": current_user.get("user_id"),
+                "email": current_user.get("email"),
+                "roles": user_roles,
+                "attempted_action": "teacher_tools_access"
+            }
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Teacher or admin role required. Your roles: " + ", ".join(user_roles)
+        )
+    return current_user
+
+
+# FIX 1.2: Centralized role dependencies (Cortez2 audit)
+async def require_admin_role(
+    current_user: dict = Depends(get_current_user)
+) -> dict:
+    """
+    Dependency that requires admin role.
+
+    Raises:
+        HTTPException 403: If user is not an admin
+    """
+    user_roles = current_user.get("roles", [])
+    if "admin" not in user_roles:
+        logger.warning(
+            "Unauthorized admin access attempt",
+            extra={
+                "user_id": current_user.get("user_id"),
+                "email": current_user.get("email"),
+                "roles": user_roles,
+                "attempted_action": "admin_access"
+            }
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required. Your roles: " + ", ".join(user_roles)
+        )
+    return current_user
+
+
+async def require_student_role(
+    current_user: dict = Depends(get_current_user)
+) -> dict:
+    """
+    Dependency that requires student role.
+
+    Raises:
+        HTTPException 403: If user is not a student
+    """
+    user_roles = current_user.get("roles", [])
+    if "student" not in user_roles and "admin" not in user_roles:
+        logger.warning(
+            "Unauthorized student access attempt",
+            extra={
+                "user_id": current_user.get("user_id"),
+                "email": current_user.get("email"),
+                "roles": user_roles,
+                "attempted_action": "student_access"
+            }
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Student role required. Your roles: " + ", ".join(user_roles)
+        )
+    return current_user
 
 
 # =============================================================================

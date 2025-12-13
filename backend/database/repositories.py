@@ -7,14 +7,39 @@ Provides:
 - RiskRepository: Manage risks
 - EvaluationRepository: Manage evaluations
 - UserRepository: Manage user authentication and authorization
+
+TRANSACTION MANAGEMENT (DB-8):
+----------------------------
+Individual repository methods commit immediately after each operation.
+For batch operations that need atomicity, use the transaction context manager:
+
+    from backend.database.transaction import transaction
+
+    with transaction(db, "Batch create session with traces and risks"):
+        # Disable auto-commit in repositories by NOT calling commit()
+        # Use the session directly for batch operations
+        session = SessionDB(...)
+        db.add(session)  # No commit yet
+
+        trace = CognitiveTraceDB(...)
+        db.add(trace)  # No commit yet
+
+        risk = RiskDB(...)
+        db.add(risk)  # No commit yet
+
+        # Transaction commits all or rolls back all on exit
+
+For simpler batch operations within a single repository, use the
+TransactionManager from backend/database/transaction.py.
 """
-from datetime import datetime
-from typing import List, Optional, Any, Type, Dict
+from typing import List, Optional, Any, Type, Dict, Tuple
 from uuid import uuid4
 from enum import Enum
 
 from sqlalchemy.orm import Session, selectinload, joinedload
 from sqlalchemy import desc, select
+
+from backend.core.constants import utc_now
 
 from .models import (
     SessionDB,
@@ -33,6 +58,8 @@ from .models import (
     # Sprint 6 models
     InterviewSessionDB,
     IncidentSimulationDB,
+    # FIX 3.2: Add SimulatorEventDB
+    SimulatorEventDB,
     LTIDeploymentDB,
     LTISessionDB,
 )
@@ -179,6 +206,8 @@ class SessionRepository:
         """
         Create a new learning session.
 
+        ✅ FIX 3.2 Cortez5: Added try/except/rollback for transaction safety
+
         Args:
             student_id: Student identifier
             activity_id: Activity identifier
@@ -189,18 +218,30 @@ class SessionRepository:
 
         Returns:
             Created SessionDB instance
+
+        Raises:
+            Exception: Re-raises after rollback if creation fails
         """
-        session = SessionDB(
-            id=str(uuid4()),
-            student_id=student_id,
-            activity_id=activity_id,
-            mode=mode,
-            simulator_type=simulator_type,
-        )
-        self.db.add(session)
-        self.db.commit()
-        self.db.refresh(session)
-        return session
+        try:
+            session = SessionDB(
+                id=str(uuid4()),
+                student_id=student_id,
+                activity_id=activity_id,
+                mode=mode,
+                simulator_type=simulator_type,
+            )
+            self.db.add(session)
+            self.db.commit()
+            self.db.refresh(session)
+            return session
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to create session: {e}", extra={
+                "student_id": student_id,
+                "activity_id": activity_id,
+                "mode": mode
+            })
+            raise
 
     def get_by_id(self, session_id: str, load_relations: bool = False) -> Optional[SessionDB]:
         """
@@ -233,15 +274,24 @@ class SessionRepository:
 
         return query.first()
 
-    def get_by_student(self, student_id: str, load_relations: bool = False) -> List[SessionDB]:
+    def get_by_student(
+        self,
+        student_id: str,
+        load_relations: bool = False,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[SessionDB]:
         """
         Get all sessions for a student with optional eager loading.
 
         ✅ REFACTORED (2025-11-22): Agregado eager loading opcional (H3)
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
 
         Args:
             student_id: Student ID
             load_relations: If True, loads traces and risks to prevent N+1 queries
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
 
         Returns:
             List of SessionDB instances
@@ -261,17 +311,26 @@ class SessionRepository:
                 selectinload(SessionDB.evaluations)
             )
 
-        return query.order_by(desc(SessionDB.created_at)).all()
+        return query.order_by(desc(SessionDB.created_at)).limit(limit).offset(offset).all()
 
-    def get_by_activity(self, activity_id: str, load_relations: bool = False) -> List[SessionDB]:
+    def get_by_activity(
+        self,
+        activity_id: str,
+        load_relations: bool = False,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[SessionDB]:
         """
         Get all sessions for an activity with optional eager loading.
 
         ✅ REFACTORED (2025-11-22): Agregado eager loading opcional (H3)
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
 
         Args:
             activity_id: Activity ID
             load_relations: If True, loads traces and risks to prevent N+1 queries
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
 
         Returns:
             List of SessionDB instances
@@ -291,16 +350,24 @@ class SessionRepository:
                 selectinload(SessionDB.evaluations)
             )
 
-        return query.order_by(desc(SessionDB.created_at)).all()
+        return query.order_by(desc(SessionDB.created_at)).limit(limit).offset(offset).all()
 
-    def get_all(self, load_relations: bool = False) -> List[SessionDB]:
+    def get_all(
+        self,
+        load_relations: bool = False,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[SessionDB]:
         """
         Get all sessions with optional eager loading.
 
         ✅ REFACTORED (2025-11-22): Agregado eager loading opcional (H3)
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
 
         Args:
             load_relations: If True, loads traces and risks to prevent N+1 queries
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
 
         Returns:
             List of SessionDB instances
@@ -320,7 +387,7 @@ class SessionRepository:
                 selectinload(SessionDB.evaluations)
             )
 
-        return query.order_by(desc(SessionDB.created_at)).all()
+        return query.order_by(desc(SessionDB.created_at)).limit(limit).offset(offset).all()
 
     def end_session(self, session_id: str) -> Optional[SessionDB]:
         """
@@ -338,7 +405,7 @@ class SessionRepository:
             session = self.db.execute(stmt).scalar_one_or_none()
 
             if session:
-                session.end_time = datetime.utcnow()
+                session.end_time = utc_now()
                 session.status = "completed"
                 self.db.commit()
                 self.db.refresh(session)
@@ -393,35 +460,168 @@ class SessionRepository:
             self.db.rollback()
             raise
 
-    def delete(self, session_id: str) -> bool:
+    def exists(self, session_id: str) -> bool:
+        """
+        FIX 3.6.1 Cortez4: Check if session exists without loading full object.
+        More efficient than get_by_id() when only checking existence.
+
+        Args:
+            session_id: Session ID to check
+
+        Returns:
+            True if session exists, False otherwise
+        """
+        from sqlalchemy import exists
+        return self.db.query(
+            exists().where(SessionDB.id == session_id)
+        ).scalar()
+
+    def delete(self, session_id: str, validate_cascade: bool = True) -> bool:
         """
         Delete a session (hard delete with CASCADE to related entities)
 
-        ⚠️ WARNING: This will also delete all related traces, risks, and evaluations
+        ⚠️ WARNING: This will also delete all related traces, risks, evaluations,
+        git_traces, interview_sessions, incident_simulations, and lti_sessions
         due to CASCADE foreign key constraints.
 
         Args:
             session_id: Session ID to delete
+            validate_cascade: If True, logs cascade impact before deletion (DB-9 fix)
 
         Returns:
             True if session was deleted, False if session not found
 
         Note:
             Uses try/except with rollback for transaction safety.
-            All related entities (traces, risks, evaluations) are automatically
-            deleted by SQLAlchemy CASCADE configuration.
+            All related entities are automatically deleted by SQLAlchemy CASCADE.
         """
         try:
             session = self.db.query(SessionDB).filter(SessionDB.id == session_id).first()
             if not session:
                 return False
 
+            # FIX DB-9: Validate and log cascade impact before deletion
+            if validate_cascade:
+                cascade_counts = {
+                    "traces": self.db.query(CognitiveTraceDB).filter(
+                        CognitiveTraceDB.session_id == session_id
+                    ).count(),
+                    "risks": self.db.query(RiskDB).filter(
+                        RiskDB.session_id == session_id
+                    ).count(),
+                    "evaluations": self.db.query(EvaluationDB).filter(
+                        EvaluationDB.session_id == session_id
+                    ).count(),
+                    "git_traces": self.db.query(GitTraceDB).filter(
+                        GitTraceDB.session_id == session_id
+                    ).count(),
+                    "interview_sessions": self.db.query(InterviewSessionDB).filter(
+                        InterviewSessionDB.session_id == session_id
+                    ).count(),
+                    "incident_simulations": self.db.query(IncidentSimulationDB).filter(
+                        IncidentSimulationDB.session_id == session_id
+                    ).count(),
+                }
+
+                total_cascaded = sum(cascade_counts.values())
+                if total_cascaded > 0:
+                    logger.warning(
+                        f"Deleting session {session_id} will CASCADE delete {total_cascaded} related entities",
+                        extra={
+                            "session_id": session_id,
+                            "cascade_counts": cascade_counts,
+                            "student_id": session.student_id,
+                            "activity_id": session.activity_id,
+                        }
+                    )
+
             self.db.delete(session)
             self.db.commit()
+
+            logger.info(
+                f"Session {session_id} deleted successfully",
+                extra={"session_id": session_id}
+            )
             return True
-        except Exception:
+        except Exception as e:
             self.db.rollback()
+            logger.error(
+                f"Failed to delete session {session_id}",
+                extra={"session_id": session_id, "error": str(e)},
+                exc_info=True
+            )
             raise
+
+    def get_by_ids(
+        self,
+        session_ids: List[str],
+        load_relations: bool = False
+    ) -> Dict[str, SessionDB]:
+        """
+        Get multiple sessions by IDs in a single query (batch loading).
+
+        ✅ FIX 3.5 Cortez5: Batch loading to prevent N+1 queries
+
+        Args:
+            session_ids: List of session IDs to fetch
+            load_relations: If True, eagerly loads traces, risks, evaluations
+
+        Returns:
+            Dictionary mapping session_id to SessionDB (missing IDs not in dict)
+        """
+        if not session_ids:
+            return {}
+
+        query = self.db.query(SessionDB).filter(SessionDB.id.in_(session_ids))
+
+        if load_relations:
+            query = query.options(
+                selectinload(SessionDB.traces),
+                selectinload(SessionDB.risks),
+                selectinload(SessionDB.evaluations)
+            )
+
+        sessions = query.all()
+        return {session.id: session for session in sessions}
+
+    # FIX 10.1 Cortez10: Removed duplicate exists() method
+    # The efficient version using sqlalchemy.exists() is at line 463-477
+
+    def count_by_student(self, student_id: str) -> int:
+        """
+        Count sessions for a student.
+
+        ✅ FIX 3.6 Cortez5: Efficient count without loading objects
+
+        Args:
+            student_id: Student ID
+
+        Returns:
+            Number of sessions
+        """
+        return (
+            self.db.query(SessionDB)
+            .filter(SessionDB.student_id == student_id)
+            .count()
+        )
+
+    def count_by_activity(self, activity_id: str) -> int:
+        """
+        Count sessions for an activity.
+
+        ✅ FIX 3.6 Cortez5: Efficient count without loading objects
+
+        Args:
+            activity_id: Activity ID
+
+        Returns:
+            Number of sessions
+        """
+        return (
+            self.db.query(SessionDB)
+            .filter(SessionDB.activity_id == activity_id)
+            .count()
+        )
 
 
 class TraceRepository:
@@ -431,44 +631,137 @@ class TraceRepository:
         self.db = db_session
 
     def create(self, trace: CognitiveTrace) -> CognitiveTraceDB:
-        """Create a new cognitive trace"""
-        # ✅ FIXED (2025-11-22): Conversión defensiva de enums (C5)
-        db_trace = CognitiveTraceDB(
-            id=trace.id or str(uuid4()),
-            session_id=trace.session_id,
-            student_id=trace.student_id,
-            activity_id=trace.activity_id,
-            trace_level=_safe_enum_to_str(trace.trace_level, TraceLevel),
-            interaction_type=_safe_enum_to_str(trace.interaction_type, InteractionType),
-            content=trace.content,
-            context=trace.context,
-            trace_metadata=trace.metadata,
-            cognitive_state=_safe_cognitive_state_to_str(trace.cognitive_state),
-            cognitive_intent=trace.cognitive_intent,
-            decision_justification=trace.decision_justification,
-            alternatives_considered=trace.alternatives_considered,
-            strategy_type=trace.strategy_type,
-            ai_involvement=trace.ai_involvement,
-            parent_trace_id=trace.parent_trace_id,
-            agent_id=trace.agent_id,
-        )
-        self.db.add(db_trace)
-        self.db.commit()
-        self.db.refresh(db_trace)
-        return db_trace
+        """
+        Create a new cognitive trace.
+
+        ✅ FIX 3.2 Cortez5: Added try/except/rollback for transaction safety
+        """
+        try:
+            # ✅ FIXED (2025-11-22): Conversión defensiva de enums (C5)
+            db_trace = CognitiveTraceDB(
+                id=trace.id or str(uuid4()),
+                session_id=trace.session_id,
+                student_id=trace.student_id,
+                activity_id=trace.activity_id,
+                trace_level=_safe_enum_to_str(trace.trace_level, TraceLevel),
+                interaction_type=_safe_enum_to_str(trace.interaction_type, InteractionType),
+                content=trace.content,
+                context=trace.context,
+                trace_metadata=trace.metadata,
+                cognitive_state=_safe_cognitive_state_to_str(trace.cognitive_state),
+                cognitive_intent=trace.cognitive_intent,
+                decision_justification=trace.decision_justification,
+                alternatives_considered=trace.alternatives_considered,
+                strategy_type=trace.strategy_type,
+                ai_involvement=trace.ai_involvement,
+                parent_trace_id=trace.parent_trace_id,
+                agent_id=trace.agent_id,
+            )
+            self.db.add(db_trace)
+            self.db.commit()
+            self.db.refresh(db_trace)
+            return db_trace
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to create trace: {e}", extra={
+                "session_id": trace.session_id,
+                "student_id": trace.student_id
+            })
+            raise
 
     def get_by_id(self, trace_id: str) -> Optional[CognitiveTraceDB]:
         """Get trace by ID"""
         return self.db.query(CognitiveTraceDB).filter(CognitiveTraceDB.id == trace_id).first()
 
-    def get_by_session(self, session_id: str) -> List[CognitiveTraceDB]:
-        """Get all traces for a session"""
+    def get_by_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[CognitiveTraceDB]:
+        """
+        Get all traces for a session.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+
+        Args:
+            session_id: Session ID
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
+        """
         return (
             self.db.query(CognitiveTraceDB)
             .filter(CognitiveTraceDB.session_id == session_id)
             .order_by(CognitiveTraceDB.created_at)
+            .limit(limit)
+            .offset(offset)
             .all()
         )
+
+    def get_latest_by_session(self, session_id: str) -> Optional[CognitiveTraceDB]:
+        """
+        FIX N+1 #1: Get only the latest trace for a session.
+        Uses ORDER BY DESC + LIMIT 1 instead of loading all traces.
+        """
+        return (
+            self.db.query(CognitiveTraceDB)
+            .filter(CognitiveTraceDB.session_id == session_id)
+            .order_by(desc(CognitiveTraceDB.created_at))
+            .first()
+        )
+
+    def get_by_session_filtered(
+        self,
+        session_id: str,
+        trace_level: Optional[str] = None,
+        interaction_type: Optional[str] = None,
+        cognitive_state: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[CognitiveTraceDB]:
+        """
+        FIX N+1 #2: Get traces with filtering in SQL instead of Python.
+        Supports filtering by trace_level, interaction_type, cognitive_state.
+        """
+        query = self.db.query(CognitiveTraceDB).filter(
+            CognitiveTraceDB.session_id == session_id
+        )
+
+        if trace_level:
+            query = query.filter(CognitiveTraceDB.trace_level == trace_level)
+        if interaction_type:
+            query = query.filter(CognitiveTraceDB.interaction_type == interaction_type)
+        if cognitive_state:
+            query = query.filter(CognitiveTraceDB.cognitive_state == cognitive_state)
+
+        return (
+            query
+            .order_by(CognitiveTraceDB.created_at)
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+
+    def count_by_session_filtered(
+        self,
+        session_id: str,
+        trace_level: Optional[str] = None,
+        interaction_type: Optional[str] = None,
+        cognitive_state: Optional[str] = None
+    ) -> int:
+        """Count traces with filtering in SQL for pagination metadata."""
+        query = self.db.query(CognitiveTraceDB).filter(
+            CognitiveTraceDB.session_id == session_id
+        )
+
+        if trace_level:
+            query = query.filter(CognitiveTraceDB.trace_level == trace_level)
+        if interaction_type:
+            query = query.filter(CognitiveTraceDB.interaction_type == interaction_type)
+        if cognitive_state:
+            query = query.filter(CognitiveTraceDB.cognitive_state == cognitive_state)
+
+        return query.count()
 
     def get_by_student(self, student_id: str, limit: int = 100) -> List[CognitiveTraceDB]:
         """
@@ -524,6 +817,64 @@ class TraceRepository:
 
         return result
 
+    def get_by_student_activity_pairs(
+        self,
+        pairs: List[Tuple[str, str]]
+    ) -> Dict[Tuple[str, str], List[CognitiveTraceDB]]:
+        """
+        FIX 3.7 Cortez3: Batch loading for student-activity pairs.
+
+        Loads traces for multiple (student_id, activity_id) combinations
+        in a single query to prevent N+1 queries in reports.
+
+        Args:
+            pairs: List of tuples (student_id, activity_id)
+
+        Returns:
+            Dictionary mapping each (student_id, activity_id) pair to its traces
+
+        Example:
+            pairs = [("student1", "act1"), ("student2", "act1")]
+            traces_by_pair = repo.get_by_student_activity_pairs(pairs)
+            student1_traces = traces_by_pair[("student1", "act1")]
+        """
+        if not pairs:
+            return {}
+
+        from sqlalchemy import or_, and_
+
+        # Build OR filter for all (student_id, activity_id) combinations
+        filters = [
+            and_(
+                CognitiveTraceDB.student_id == student_id,
+                CognitiveTraceDB.activity_id == activity_id
+            )
+            for student_id, activity_id in pairs
+        ]
+
+        traces = (
+            self.db.query(CognitiveTraceDB)
+            .filter(or_(*filters))
+            .order_by(
+                CognitiveTraceDB.student_id,
+                CognitiveTraceDB.activity_id,
+                CognitiveTraceDB.created_at
+            )
+            .all()
+        )
+
+        # Group traces by (student_id, activity_id) pair
+        result: Dict[Tuple[str, str], List[CognitiveTraceDB]] = {
+            pair: [] for pair in pairs
+        }
+
+        for trace in traces:
+            key = (trace.student_id, trace.activity_id)
+            if key in result:
+                result[key].append(trace)
+
+        return result
+
 
 class RiskRepository:
     """Repository for risk operations"""
@@ -535,46 +886,66 @@ class RiskRepository:
         """
         Create a new risk.
 
+        ✅ FIX 3.2 Cortez5: Added try/except/rollback for transaction safety
+
         Note: All getattr() calls removed - Pydantic models guarantee all fields exist
         with appropriate defaults (Optional fields default to None, lists to [], etc.)
         """
-        # ✅ FIXED (2025-11-22): Conversión defensiva de enums (C5)
-        db_risk = RiskDB(
-            id=risk.id or str(uuid4()),
-            session_id=risk.session_id,  # REQUIRED field (Phase 0 fix)
-            student_id=risk.student_id,
-            activity_id=risk.activity_id,
-            risk_type=_safe_enum_to_str(risk.risk_type, RiskType),
-            risk_level=_safe_enum_to_str(risk.risk_level, RiskLevel),
-            dimension=risk.dimension.value,  # RiskDimension - mantener .value por ahora (no hay import)
-            description=risk.description,
-            impact=risk.impact,  # Optional[str], defaults to None
-            evidence=risk.evidence,  # List[str], defaults to []
-            trace_ids=risk.trace_ids,  # List[str], defaults to []
-            root_cause=risk.root_cause,  # Optional[str], defaults to None
-            impact_assessment=risk.impact_assessment,  # Optional[str], defaults to None
-            recommendations=risk.recommendations,  # List[str], defaults to []
-            pedagogical_intervention=risk.pedagogical_intervention,  # Optional[str], defaults to None
-            resolved=risk.resolved,  # bool, defaults to False
-            resolution_notes=risk.resolution_notes,  # Optional[str], defaults to None
-            detected_by=risk.detected_by,  # str, defaults to "AR-IA"
-        )
-        self.db.add(db_risk)
-        self.db.commit()
-        self.db.refresh(db_risk)
-        return db_risk
+        try:
+            # ✅ FIXED (2025-11-22): Conversión defensiva de enums (C5)
+            db_risk = RiskDB(
+                id=risk.id or str(uuid4()),
+                session_id=risk.session_id,  # REQUIRED field (Phase 0 fix)
+                student_id=risk.student_id,
+                activity_id=risk.activity_id,
+                risk_type=_safe_enum_to_str(risk.risk_type, RiskType),
+                risk_level=_safe_enum_to_str(risk.risk_level, RiskLevel),
+                dimension=risk.dimension.value,  # RiskDimension - mantener .value por ahora (no hay import)
+                description=risk.description,
+                impact=risk.impact,  # Optional[str], defaults to None
+                evidence=risk.evidence,  # List[str], defaults to []
+                trace_ids=risk.trace_ids,  # List[str], defaults to []
+                root_cause=risk.root_cause,  # Optional[str], defaults to None
+                impact_assessment=risk.impact_assessment,  # Optional[str], defaults to None
+                recommendations=risk.recommendations,  # List[str], defaults to []
+                pedagogical_intervention=risk.pedagogical_intervention,  # Optional[str], defaults to None
+                resolved=risk.resolved,  # bool, defaults to False
+                resolution_notes=risk.resolution_notes,  # Optional[str], defaults to None
+                detected_by=risk.detected_by,  # str, defaults to "AR-IA"
+            )
+            self.db.add(db_risk)
+            self.db.commit()
+            self.db.refresh(db_risk)
+            return db_risk
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to create risk: {e}", extra={
+                "session_id": risk.session_id,
+                "risk_level": str(risk.risk_level)
+            })
+            raise
 
     def get_by_id(self, risk_id: str) -> Optional[RiskDB]:
         """Get risk by ID"""
         return self.db.query(RiskDB).filter(RiskDB.id == risk_id).first()
 
-    def get_by_session(self, session_id: str, resolved: Optional[bool] = None) -> List[RiskDB]:
+    def get_by_session(
+        self,
+        session_id: str,
+        resolved: Optional[bool] = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[RiskDB]:
         """
         Get all risks for a session
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
 
         Args:
             session_id: Session ID to filter by
             resolved: Optional filter by resolution status (True/False/None for all)
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
 
         Returns:
             List of risks for the session, ordered by creation date (newest first)
@@ -584,11 +955,19 @@ class RiskRepository:
         if resolved is not None:
             query = query.filter(RiskDB.resolved == resolved)
 
-        return query.order_by(desc(RiskDB.created_at)).all()
+        return query.order_by(desc(RiskDB.created_at)).limit(limit).offset(offset).all()
 
-    def get_by_student(self, student_id: str, resolved: Optional[bool] = None) -> List[RiskDB]:
+    def get_by_student(
+        self,
+        student_id: str,
+        resolved: Optional[bool] = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[RiskDB]:
         """
         Get risks for a student with eager loading to prevent N+1 queries.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
 
         Uses joinedload to fetch related session data in a single query.
         """
@@ -601,34 +980,69 @@ class RiskRepository:
         if resolved is not None:
             query = query.filter(RiskDB.resolved == resolved)
 
-        return query.order_by(desc(RiskDB.created_at)).all()
+        return query.order_by(desc(RiskDB.created_at)).limit(limit).offset(offset).all()
 
-    def get_critical_risks(self, student_id: Optional[str] = None) -> List[RiskDB]:
+    def get_critical_risks(
+        self,
+        student_id: Optional[str] = None,
+        load_session_relations: bool = False
+    ) -> List[RiskDB]:
         """
         Get all critical risks with eager loading to prevent N+1 queries.
-        Uses joinedload to fetch related session data in a single query.
+
+        FIX 3.6 Cortez3: Enhanced with optional nested eager loading.
+
+        Args:
+            student_id: Filtrar por estudiante (opcional)
+            load_session_relations: Si True, precarga traces y evaluations de la sesión
+
+        Returns:
+            List of RiskDB with session (and optionally nested relations) preloaded
         """
-        from sqlalchemy.orm import joinedload
+        from sqlalchemy.orm import joinedload, selectinload
 
         query = self.db.query(RiskDB)\
             .filter(RiskDB.risk_level == "critical")\
-            .options(joinedload(RiskDB.session))  # ✅ Eager loading
+            .filter(RiskDB.resolved == False)
 
         if student_id:
             query = query.filter(RiskDB.student_id == student_id)
 
+        # FIX 3.6 Cortez3: Use selectinload for nested relations to avoid N+1
+        if load_session_relations:
+            query = query.options(
+                selectinload(RiskDB.session).selectinload(SessionDB.traces),
+                selectinload(RiskDB.session).selectinload(SessionDB.evaluations)
+            )
+        else:
+            query = query.options(joinedload(RiskDB.session))
+
         return query.order_by(desc(RiskDB.created_at)).all()
 
     def resolve_risk(self, risk_id: str, resolution_notes: str) -> bool:
-        """Mark risk as resolved"""
-        risk = self.get_by_id(risk_id)
-        if risk:
-            risk.resolved = True
-            risk.resolution_notes = resolution_notes
-            risk.updated_at = datetime.utcnow()
-            self.db.commit()
-            return True
-        return False
+        """
+        Mark risk as resolved.
+
+        ✅ FIX 2.1 Cortez5: Now sets resolved_at timestamp
+        ✅ FIX 3.3 Cortez5: Added pessimistic locking for concurrent safety
+        """
+        try:
+            # Pessimistic lock: SELECT ... FOR UPDATE
+            stmt = select(RiskDB).where(RiskDB.id == risk_id).with_for_update()
+            risk = self.db.execute(stmt).scalar_one_or_none()
+
+            if risk:
+                risk.resolved = True
+                risk.resolved_at = utc_now()  # FIX 2.1 Cortez5
+                risk.resolution_notes = resolution_notes
+                risk.updated_at = utc_now()
+                self.db.commit()
+                return True
+            return False
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to resolve risk {risk_id}: {e}")
+            raise
 
     def get_by_session_ids(self, session_ids: List[str]) -> Dict[str, List[RiskDB]]:
         """
@@ -659,6 +1073,146 @@ class RiskRepository:
                 result[risk.session_id].append(risk)
 
         return result
+
+    def exists(self, risk_id: str) -> bool:
+        """
+        Check if a risk exists without loading the full object.
+
+        ✅ FIX 3.6 Cortez5: Efficient existence check
+
+        Args:
+            risk_id: Risk ID to check
+
+        Returns:
+            True if risk exists, False otherwise
+        """
+        return (
+            self.db.query(RiskDB.id)
+            .filter(RiskDB.id == risk_id)
+            .first() is not None
+        )
+
+    def count_by_session(self, session_id: str, include_resolved: bool = True) -> int:
+        """
+        Count risks for a session.
+
+        ✅ FIX 3.6 Cortez5: Efficient count without loading objects
+
+        Args:
+            session_id: Session ID
+            include_resolved: If False, only count unresolved risks
+
+        Returns:
+            Number of risks
+        """
+        query = self.db.query(RiskDB).filter(RiskDB.session_id == session_id)
+        if not include_resolved:
+            query = query.filter(RiskDB.resolved == False)
+        return query.count()
+
+    def count_by_level(self, session_id: str, level: str) -> int:
+        """
+        Count risks of a specific level for a session.
+
+        ✅ FIX 3.6 Cortez5: Efficient count by risk level
+
+        Args:
+            session_id: Session ID
+            level: Risk level (low, medium, high, critical)
+
+        Returns:
+            Number of risks at specified level
+        """
+        return (
+            self.db.query(RiskDB)
+            .filter(
+                RiskDB.session_id == session_id,
+                RiskDB.risk_level == level.lower()
+            )
+            .count()
+        )
+
+    def clean_orphan_trace_ids(self, risk_id: str) -> int:
+        """
+        FIX 5.1 Cortez7: Remove trace_ids that reference deleted traces.
+
+        Cleans up the trace_ids JSON array by removing IDs that no longer
+        exist in the cognitive_traces table.
+
+        Args:
+            risk_id: Risk ID to clean
+
+        Returns:
+            Number of orphan IDs removed
+
+        Example:
+            >>> removed = risk_repo.clean_orphan_trace_ids("risk_123")
+            >>> print(f"Removed {removed} orphan trace IDs")
+        """
+        try:
+            risk = self.db.query(RiskDB).filter(RiskDB.id == risk_id).first()
+            if not risk or not risk.trace_ids:
+                return 0
+
+            # Get valid trace IDs that still exist
+            valid_ids = self.db.query(CognitiveTraceDB.id).filter(
+                CognitiveTraceDB.id.in_(risk.trace_ids)
+            ).all()
+            valid_ids_set = {id for (id,) in valid_ids}
+
+            # Filter out orphan IDs
+            original_count = len(risk.trace_ids)
+            risk.trace_ids = [id for id in risk.trace_ids if id in valid_ids_set]
+            removed_count = original_count - len(risk.trace_ids)
+
+            if removed_count > 0:
+                self.db.commit()
+                logger.info(
+                    f"Cleaned {removed_count} orphan trace IDs from risk {risk_id}",
+                    extra={"risk_id": risk_id, "removed_count": removed_count}
+                )
+
+            return removed_count
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to clean orphan trace IDs for risk {risk_id}: {e}")
+            raise
+
+    def clean_all_orphan_trace_ids(self) -> Dict[str, int]:
+        """
+        FIX 5.1 Cortez7: Clean orphan trace_ids from all risks.
+
+        Iterates through all risks with trace_ids and removes references
+        to traces that no longer exist.
+
+        Returns:
+            Dictionary with total_risks_processed and total_orphans_removed
+
+        Example:
+            >>> result = risk_repo.clean_all_orphan_trace_ids()
+            >>> print(f"Processed {result['total_risks_processed']} risks")
+        """
+        try:
+            risks_with_traces = self.db.query(RiskDB).filter(
+                RiskDB.trace_ids != None,
+                RiskDB.trace_ids != []
+            ).all()
+
+            total_removed = 0
+            risks_processed = 0
+
+            for risk in risks_with_traces:
+                removed = self.clean_orphan_trace_ids(risk.id)
+                total_removed += removed
+                risks_processed += 1
+
+            return {
+                "total_risks_processed": risks_processed,
+                "total_orphans_removed": total_removed
+            }
+        except Exception as e:
+            logger.error(f"Failed to clean all orphan trace IDs: {e}")
+            raise
 
 
 class EvaluationRepository:
@@ -725,23 +1279,112 @@ class EvaluationRepository:
         """Get evaluation by ID"""
         return self.db.query(EvaluationDB).filter(EvaluationDB.id == evaluation_id).first()
 
-    def get_by_session(self, session_id: str) -> List[EvaluationDB]:
-        """Get all evaluations for a session"""
+    def get_by_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[EvaluationDB]:
+        """
+        Get all evaluations for a session.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         return (
             self.db.query(EvaluationDB)
             .filter(EvaluationDB.session_id == session_id)
             .order_by(desc(EvaluationDB.created_at))
+            .limit(limit)
+            .offset(offset)
             .all()
         )
 
-    def get_by_student(self, student_id: str) -> List[EvaluationDB]:
-        """Get all evaluations for a student"""
+    def get_by_student(self, student_id: str, limit: int = 100, offset: int = 0) -> List[EvaluationDB]:
+        """
+        Get evaluations for a student with pagination.
+
+        FIX 3.5 Cortez4: Added pagination to prevent unbounded queries.
+
+        Args:
+            student_id: Student ID
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
+
+        Returns:
+            List of evaluations for the student
+        """
         return (
             self.db.query(EvaluationDB)
             .filter(EvaluationDB.student_id == student_id)
             .order_by(desc(EvaluationDB.created_at))
+            .offset(offset)
+            .limit(limit)
             .all()
         )
+
+    def get_latest_by_session_ids(self, session_ids: List[str]) -> Dict[str, EvaluationDB]:
+        """
+        FIX 3.4.2 Cortez4: Get latest evaluation per session in single query.
+        Prevents N+1 queries when loading latest evaluations for multiple sessions.
+
+        Args:
+            session_ids: List of session IDs to fetch evaluations for
+
+        Returns:
+            Dictionary mapping session_id to the latest evaluation for that session
+        """
+        if not session_ids:
+            return {}
+
+        from sqlalchemy import func, and_
+
+        # Subquery to get max created_at per session
+        subq = self.db.query(
+            EvaluationDB.session_id,
+            func.max(EvaluationDB.created_at).label('max_created')
+        ).filter(
+            EvaluationDB.session_id.in_(session_ids)
+        ).group_by(EvaluationDB.session_id).subquery()
+
+        # Join to get full evaluation records
+        evals = self.db.query(EvaluationDB).join(
+            subq,
+            and_(
+                EvaluationDB.session_id == subq.c.session_id,
+                EvaluationDB.created_at == subq.c.max_created
+            )
+        ).all()
+
+        return {e.session_id: e for e in evals}
+
+    def get_by_session_ids(self, session_ids: List[str]) -> Dict[str, List[EvaluationDB]]:
+        """
+        FIX 3.4.2 Cortez4: Get all evaluations for multiple sessions in single query.
+        Prevents N+1 queries when loading evaluations for multiple sessions.
+
+        Args:
+            session_ids: List of session IDs to fetch evaluations for
+
+        Returns:
+            Dictionary mapping session_id to list of evaluations for that session
+        """
+        if not session_ids:
+            return {}
+
+        evals = (
+            self.db.query(EvaluationDB)
+            .filter(EvaluationDB.session_id.in_(session_ids))
+            .order_by(EvaluationDB.session_id, desc(EvaluationDB.created_at))
+            .all()
+        )
+
+        # Group evaluations by session_id
+        result: Dict[str, List[EvaluationDB]] = {sid: [] for sid in session_ids}
+        for eval in evals:
+            if eval.session_id in result:
+                result[eval.session_id].append(eval)
+
+        return result
 
 
 class TraceSequenceRepository:
@@ -751,23 +1394,32 @@ class TraceSequenceRepository:
         self.db = db_session
 
     def create(self, sequence: TraceSequence) -> TraceSequenceDB:
-        """Create a new trace sequence"""
-        db_sequence = TraceSequenceDB(
-            id=sequence.id,
-            session_id=sequence.session_id,
-            student_id=sequence.student_id,
-            activity_id=sequence.activity_id,
-            start_time=sequence.start_time,
-            end_time=sequence.end_time,
-            reasoning_path=sequence.reasoning_path,
-            strategy_changes=sequence.strategy_changes,
-            ai_dependency_score=sequence.ai_dependency_score,
-            trace_ids=[t.id for t in sequence.traces],
-        )
-        self.db.add(db_sequence)
-        self.db.commit()
-        self.db.refresh(db_sequence)
-        return db_sequence
+        """
+        Create a new trace sequence.
+
+        FIX 10.7 Cortez10: Added transaction safety with try/except/rollback.
+        """
+        try:
+            db_sequence = TraceSequenceDB(
+                id=sequence.id,
+                session_id=sequence.session_id,
+                student_id=sequence.student_id,
+                activity_id=sequence.activity_id,
+                start_time=sequence.start_time,
+                end_time=sequence.end_time,
+                reasoning_path=sequence.reasoning_path,
+                strategy_changes=sequence.strategy_changes,
+                ai_dependency_score=sequence.ai_dependency_score,
+                trace_ids=[t.id for t in sequence.traces],
+            )
+            self.db.add(db_sequence)
+            self.db.commit()
+            self.db.refresh(db_sequence)
+            return db_sequence
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to create trace sequence: {e}")
+            raise
 
     def get_by_id(self, sequence_id: str) -> Optional[TraceSequenceDB]:
         """Get sequence by ID"""
@@ -777,13 +1429,49 @@ class TraceSequenceRepository:
             .first()
         )
 
-    def get_by_session(self, session_id: str) -> List[TraceSequenceDB]:
-        """Get all sequences for a session"""
+    def get_by_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0,
+        load_relations: bool = False
+    ) -> List[TraceSequenceDB]:
+        """
+        Get all sequences for a session.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        FIX 10.12 Cortez10: Added load_relations option for eager loading
+        """
+        query = self.db.query(TraceSequenceDB).filter(
+            TraceSequenceDB.session_id == session_id
+        )
+
+        if load_relations:
+            query = query.options(selectinload(TraceSequenceDB.session))
+
+        return (
+            query
+            .order_by(TraceSequenceDB.start_time)
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+
+    # FIX 10.19 Cortez10: Added count methods for consistency with other repositories
+    def count_by_session(self, session_id: str) -> int:
+        """Count trace sequences for a session."""
         return (
             self.db.query(TraceSequenceDB)
             .filter(TraceSequenceDB.session_id == session_id)
-            .order_by(TraceSequenceDB.start_time)
-            .all()
+            .count()
+        )
+
+    def count_by_student(self, student_id: str) -> int:
+        """Count trace sequences for a student."""
+        return (
+            self.db.query(TraceSequenceDB)
+            .filter(TraceSequenceDB.student_id == student_id)
+            .count()
         )
 
 
@@ -961,47 +1649,106 @@ class ActivityRepository:
 
                 setattr(activity, key, value)
 
-        activity.updated_at = datetime.utcnow()
+        activity.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(activity)
         return activity
 
     def publish(self, activity_id: str) -> Optional[ActivityDB]:
-        """Publish an activity (change status from draft to active)"""
-        activity = self.get_by_activity_id(activity_id)
-        if not activity:
-            return None
+        """
+        Publish an activity (change status from draft to active)
 
-        activity.status = "active"
-        activity.published_at = datetime.utcnow()
-        activity.updated_at = datetime.utcnow()
-        self.db.commit()
-        self.db.refresh(activity)
-        return activity
+        ✅ FIX 3.3 Cortez5: Added pessimistic locking for concurrent safety
+        """
+        try:
+            # Pessimistic lock: SELECT ... FOR UPDATE
+            stmt = select(ActivityDB).where(ActivityDB.activity_id == activity_id).with_for_update()
+            activity = self.db.execute(stmt).scalar_one_or_none()
+
+            if not activity:
+                return None
+
+            activity.status = "active"
+            activity.published_at = utc_now()
+            activity.updated_at = utc_now()
+            self.db.commit()
+            self.db.refresh(activity)
+            return activity
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to publish activity {activity_id}: {e}")
+            raise
 
     def archive(self, activity_id: str) -> Optional[ActivityDB]:
-        """Archive an activity"""
-        activity = self.get_by_activity_id(activity_id)
-        if not activity:
-            return None
+        """
+        Archive an activity
 
-        activity.status = "archived"
-        activity.updated_at = datetime.utcnow()
-        self.db.commit()
-        self.db.refresh(activity)
-        return activity
+        ✅ FIX 3.3 Cortez5: Added pessimistic locking for concurrent safety
+        """
+        try:
+            # Pessimistic lock: SELECT ... FOR UPDATE
+            stmt = select(ActivityDB).where(ActivityDB.activity_id == activity_id).with_for_update()
+            activity = self.db.execute(stmt).scalar_one_or_none()
+
+            if not activity:
+                return None
+
+            activity.status = "archived"
+            activity.updated_at = utc_now()
+            self.db.commit()
+            self.db.refresh(activity)
+            return activity
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to archive activity {activity_id}: {e}")
+            raise
 
     def delete(self, activity_id: str) -> bool:
-        """Delete an activity (soft delete by archiving)"""
-        activity = self.get_by_activity_id(activity_id)
-        if not activity:
-            return False
+        """
+        Delete an activity (soft delete by archiving)
 
-        # Soft delete: archive instead of physical deletion
-        activity.status = "archived"
-        activity.updated_at = datetime.utcnow()
-        self.db.commit()
-        return True
+        ✅ FIX 3.3 Cortez5: Added pessimistic locking for concurrent safety
+        """
+        try:
+            # Pessimistic lock: SELECT ... FOR UPDATE
+            stmt = select(ActivityDB).where(ActivityDB.activity_id == activity_id).with_for_update()
+            activity = self.db.execute(stmt).scalar_one_or_none()
+
+            if not activity:
+                return False
+
+            # Soft delete: archive instead of physical deletion
+            activity.status = "archived"
+            activity.updated_at = utc_now()
+            self.db.commit()
+            return True
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to delete activity {activity_id}: {e}")
+            raise
+
+    def get_by_ids(self, activity_ids: List[str]) -> Dict[str, ActivityDB]:
+        """
+        Get multiple activities by IDs in a single query (batch loading).
+
+        ✅ FIX 3.5 Cortez5: Batch loading to prevent N+1 queries
+
+        Args:
+            activity_ids: List of activity IDs to fetch
+
+        Returns:
+            Dictionary mapping activity_id to ActivityDB (missing IDs not in dict)
+        """
+        if not activity_ids:
+            return {}
+
+        activities = (
+            self.db.query(ActivityDB)
+            .filter(ActivityDB.activity_id.in_(activity_ids))
+            .all()
+        )
+        return {activity.activity_id: activity for activity in activities}
+
 
 class UserRepository:
     """Repository for user authentication and authorization operations"""
@@ -1035,27 +1782,33 @@ class UserRepository:
         if roles is None:
             roles = ["student"]
 
-        user = UserDB(
-            id=str(uuid4()),
-            email=email.lower(),  # Normalize email to lowercase
-            username=username,
-            hashed_password=hashed_password,
-            full_name=full_name,
-            student_id=student_id,
-            roles=roles,
-            is_active=True,
-            is_verified=False,  # Require email verification in production
-            login_count=0,
-        )
-        self.db.add(user)
-        self.db.commit()
-        self.db.refresh(user)
+        # FIX 3.1.1 Cortez4: Added try/except with rollback for transaction safety
+        try:
+            user = UserDB(
+                id=str(uuid4()),
+                email=email.lower(),  # Normalize email to lowercase
+                username=username,
+                hashed_password=hashed_password,
+                full_name=full_name,
+                student_id=student_id,
+                roles=roles,
+                is_active=True,
+                is_verified=False,  # Require email verification in production
+                login_count=0,
+            )
+            self.db.add(user)
+            self.db.commit()
+            self.db.refresh(user)
 
-        logger.info(
-            "User created successfully",
-            extra={"user_id": user.id, "email": user.email, "roles": user.roles},
-        )
-        return user
+            logger.info(
+                "User created successfully",
+                extra={"user_id": user.id, "email": user.email, "roles": user.roles},
+            )
+            return user
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to create user: {e}", extra={"email": email})
+            raise
 
     def get_by_id(self, user_id: str) -> Optional[UserDB]:
         """Get user by ID"""
@@ -1076,6 +1829,22 @@ class UserRepository:
             .filter(UserDB.email == email.lower())
             .first()
         )
+
+    def exists_by_email(self, email: str) -> bool:
+        """
+        FIX 3.6.2 Cortez4: Check if user exists by email without loading full object.
+        More efficient than get_by_email() when only checking existence.
+
+        Args:
+            email: User email
+
+        Returns:
+            True if user with email exists, False otherwise
+        """
+        from sqlalchemy import exists
+        return self.db.query(
+            exists().where(UserDB.email == email.lower())
+        ).scalar()
 
     def get_by_username(self, username: str) -> Optional[UserDB]:
         """
@@ -1109,12 +1878,21 @@ class UserRepository:
             .first()
         )
 
-    def get_all(self, include_inactive: bool = False) -> List[UserDB]:
+    def get_all(
+        self,
+        include_inactive: bool = False,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[UserDB]:
         """
         Get all users
 
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+
         Args:
             include_inactive: If True, include inactive users
+            limit: Maximum records to return (default 100)
+            offset: Records to skip (default 0)
 
         Returns:
             List of UserDB instances
@@ -1122,7 +1900,7 @@ class UserRepository:
         query = self.db.query(UserDB).order_by(desc(UserDB.created_at))
         if not include_inactive:
             query = query.filter(UserDB.is_active == True)
-        return query.all()
+        return query.limit(limit).offset(offset).all()
 
     def get_by_role(self, role: str) -> List[UserDB]:
         """
@@ -1135,23 +1913,40 @@ class UserRepository:
             List of UserDB instances with the role
 
         Performance Note:
-            Current implementation (SQLite): O(n) - loads ALL users to memory then filters in Python.
-            This is acceptable for development/testing with <100 users.
-
-            TODO PRODUCTION: Migrate to PostgreSQL for O(log n) performance.
-            With PostgreSQL, use:
-                .filter(text("roles @> ARRAY[:role]::varchar[]")).params(role=role)
-            This leverages GIN index on roles[] column for efficient queries.
-
-            Impact at scale:
-            - 100 users:    Loads 100, returns ~20  (80% waste)
-            - 1,000 users:  Loads 1,000, returns ~50 (95% waste)
-            - 10,000 users: Loads 10,000, returns ~100 (99% waste)
+            FIX N+1 #4: Now uses database-specific optimizations.
+            - PostgreSQL: Uses ARRAY contains operator (@>) with GIN index for O(log n)
+            - SQLite: Uses LIKE on JSON for reasonable performance
         """
-        # PostgreSQL: Use JSON contains operator with GIN index
-        # SQLite: Query all users and filter in Python (less efficient but acceptable for dev)
-        all_users = self.db.query(UserDB).filter(UserDB.is_active == True).all()
-        return [user for user in all_users if role in user.roles]
+        from sqlalchemy import text
+        from sqlalchemy.engine import Engine
+
+        # Detect database dialect
+        dialect_name = self.db.bind.dialect.name if self.db.bind else "unknown"
+
+        if dialect_name == "postgresql":
+            # PostgreSQL: Use ARRAY contains operator with GIN index
+            # Assumes roles is stored as ARRAY type in PostgreSQL
+            return (
+                self.db.query(UserDB)
+                .filter(UserDB.is_active == True)
+                .filter(text("roles @> ARRAY[:role]::varchar[]"))
+                .params(role=role)
+                .all()
+            )
+        elif dialect_name == "sqlite":
+            # SQLite: Use JSON LIKE pattern (more efficient than loading all)
+            # This works because roles is stored as JSON array string
+            return (
+                self.db.query(UserDB)
+                .filter(UserDB.is_active == True)
+                .filter(text("roles LIKE :pattern"))
+                .params(pattern=f'%"{role}"%')
+                .all()
+            )
+        else:
+            # Fallback for unknown dialects: Load and filter in Python
+            all_users = self.db.query(UserDB).filter(UserDB.is_active == True).all()
+            return [user for user in all_users if role in user.roles]
 
     def update_password(self, user_id: str, new_hashed_password: str) -> Optional[UserDB]:
         """
@@ -1169,7 +1964,7 @@ class UserRepository:
             return None
 
         user.hashed_password = new_hashed_password
-        user.updated_at = datetime.utcnow()
+        user.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(user)
 
@@ -1202,7 +1997,7 @@ class UserRepository:
         if student_id is not None:
             user.student_id = student_id
 
-        user.updated_at = datetime.utcnow()
+        user.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(user)
 
@@ -1226,7 +2021,7 @@ class UserRepository:
 
         if role not in user.roles:
             user.roles = user.roles + [role]  # Create new list for SQLAlchemy to detect change
-            user.updated_at = datetime.utcnow()
+            user.updated_at = utc_now()
             self.db.commit()
             self.db.refresh(user)
 
@@ -1253,7 +2048,7 @@ class UserRepository:
 
         if role in user.roles:
             user.roles = [r for r in user.roles if r != role]
-            user.updated_at = datetime.utcnow()
+            user.updated_at = utc_now()
             self.db.commit()
             self.db.refresh(user)
 
@@ -1267,26 +2062,43 @@ class UserRepository:
         """
         Update last login timestamp and increment login count
 
+        FIX 3.2 Cortez4: Use atomic update to prevent race conditions on login_count.
+        Previous implementation used read-modify-write which could lose updates
+        under concurrent logins.
+
         Args:
             user_id: User ID
 
         Returns:
             Updated UserDB if found, None otherwise
         """
-        user = self.get_by_id(user_id)
-        if not user:
-            return None
+        try:
+            # FIX 3.2 Cortez4: Atomic update - prevents race condition
+            rows_updated = self.db.query(UserDB).filter(UserDB.id == user_id).update(
+                {
+                    UserDB.last_login: utc_now(),
+                    UserDB.login_count: UserDB.login_count + 1  # Atomic increment
+                },
+                synchronize_session='fetch'
+            )
 
-        user.last_login = datetime.utcnow()
-        user.login_count += 1
-        self.db.commit()
-        self.db.refresh(user)
+            if rows_updated == 0:
+                return None
 
-        logger.info(
-            "User login recorded",
-            extra={"user_id": user.id, "login_count": user.login_count},
-        )
-        return user
+            self.db.commit()
+
+            # Fetch the updated user to return
+            user = self.get_by_id(user_id)
+
+            logger.info(
+                "User login recorded",
+                extra={"user_id": user_id, "login_count": user.login_count if user else 0},
+            )
+            return user
+        except Exception as e:
+            self.db.rollback()
+            logger.error(f"Failed to update last login for user {user_id}: {e}")
+            raise
 
     def verify_user(self, user_id: str) -> Optional[UserDB]:
         """
@@ -1303,7 +2115,7 @@ class UserRepository:
             return None
 
         user.is_verified = True
-        user.updated_at = datetime.utcnow()
+        user.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(user)
 
@@ -1325,7 +2137,7 @@ class UserRepository:
             return None
 
         user.is_active = False
-        user.updated_at = datetime.utcnow()
+        user.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(user)
 
@@ -1347,7 +2159,7 @@ class UserRepository:
             return None
 
         user.is_active = True
-        user.updated_at = datetime.utcnow()
+        user.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(user)
 
@@ -1494,12 +2306,23 @@ class GitTraceRepository:
         )
         return git_trace
 
-    def get_by_session(self, session_id: str) -> List[GitTraceDB]:
-        """Get all Git traces for a session ordered by timestamp"""
+    def get_by_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[GitTraceDB]:
+        """
+        Get all Git traces for a session ordered by timestamp.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         return (
             self.db.query(GitTraceDB)
             .filter(GitTraceDB.session_id == session_id)
             .order_by(GitTraceDB.timestamp)
+            .limit(limit)
+            .offset(offset)
             .all()
         )
 
@@ -1525,9 +2348,17 @@ class GitTraceRepository:
         )
 
     def get_by_student_activity(
-        self, student_id: str, activity_id: str
+        self,
+        student_id: str,
+        activity_id: str,
+        limit: int = 100,
+        offset: int = 0
     ) -> List[GitTraceDB]:
-        """Get Git traces for student + activity ordered by timestamp"""
+        """
+        Get Git traces for student + activity ordered by timestamp.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         return (
             self.db.query(GitTraceDB)
             .filter(
@@ -1535,6 +2366,8 @@ class GitTraceRepository:
                 GitTraceDB.activity_id == activity_id,
             )
             .order_by(GitTraceDB.timestamp)
+            .limit(limit)
+            .offset(offset)
             .all()
         )
 
@@ -1665,8 +2498,8 @@ class CourseReportRepository:
             return None
 
         report.file_path = file_path
-        report.exported_at = datetime.utcnow()
-        report.updated_at = datetime.utcnow()
+        report.exported_at = utc_now()
+        report.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(report)
 
@@ -1756,15 +2589,23 @@ class RemediationPlanRepository:
         )
 
     def get_by_student(
-        self, student_id: str, status: Optional[str] = None
+        self,
+        student_id: str,
+        status: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0
     ) -> List[RemediationPlanDB]:
-        """Get plans for student, optionally filtered by status"""
+        """
+        Get plans for student, optionally filtered by status.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         query = self.db.query(RemediationPlanDB).filter(
             RemediationPlanDB.student_id == student_id
         )
         if status:
             query = query.filter(RemediationPlanDB.status == status)
-        return query.order_by(desc(RemediationPlanDB.start_date)).all()
+        return query.order_by(desc(RemediationPlanDB.start_date)).limit(limit).offset(offset).all()
 
     def get_by_teacher(
         self, teacher_id: str, status: Optional[str] = None
@@ -1796,9 +2637,9 @@ class RemediationPlanRepository:
             plan.completion_evidence = completion_evidence
 
         if status == "completed":
-            plan.actual_completion_date = datetime.utcnow()
+            plan.actual_completion_date = utc_now()
 
-        plan.updated_at = datetime.utcnow()
+        plan.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(plan)
 
@@ -1820,12 +2661,12 @@ class RemediationPlanRepository:
             return None
 
         plan.status = "completed"
-        plan.actual_completion_date = datetime.utcnow()
+        plan.actual_completion_date = utc_now()
         plan.outcome_evaluation = outcome_evaluation
         if success_metrics:
             plan.success_metrics = success_metrics
 
-        plan.updated_at = datetime.utcnow()
+        plan.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(plan)
 
@@ -1917,15 +2758,23 @@ class RiskAlertRepository:
         return self.db.query(RiskAlertDB).filter(RiskAlertDB.id == alert_id).first()
 
     def get_by_student(
-        self, student_id: str, status: Optional[str] = None
+        self,
+        student_id: str,
+        status: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0
     ) -> List[RiskAlertDB]:
-        """Get alerts for student, optionally filtered by status"""
+        """
+        Get alerts for student, optionally filtered by status.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         query = self.db.query(RiskAlertDB).filter(
             RiskAlertDB.student_id == student_id
         )
         if status:
             query = query.filter(RiskAlertDB.status == status)
-        return query.order_by(desc(RiskAlertDB.detected_at)).all()
+        return query.order_by(desc(RiskAlertDB.detected_at)).limit(limit).offset(offset).all()
 
     def get_by_course(
         self, course_id: str, status: Optional[str] = None
@@ -1963,8 +2812,8 @@ class RiskAlertRepository:
             return None
 
         alert.assigned_to = teacher_id
-        alert.assigned_at = datetime.utcnow()
-        alert.updated_at = datetime.utcnow()
+        alert.assigned_at = utc_now()
+        alert.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(alert)
 
@@ -1983,9 +2832,9 @@ class RiskAlertRepository:
             return None
 
         alert.status = "acknowledged"
-        alert.acknowledged_at = datetime.utcnow()
+        alert.acknowledged_at = utc_now()
         alert.acknowledged_by = acknowledged_by
-        alert.updated_at = datetime.utcnow()
+        alert.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(alert)
 
@@ -2008,10 +2857,10 @@ class RiskAlertRepository:
 
         alert.status = "resolved"
         alert.resolution_notes = resolution_notes
-        alert.resolved_at = datetime.utcnow()
+        alert.resolved_at = utc_now()
         if remediation_plan_id:
             alert.remediation_plan_id = remediation_plan_id
-        alert.updated_at = datetime.utcnow()
+        alert.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(alert)
 
@@ -2031,7 +2880,7 @@ class RiskAlertRepository:
             return None
 
         alert.status = "false_positive"
-        alert.updated_at = datetime.utcnow()
+        alert.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(alert)
 
@@ -2112,7 +2961,7 @@ class InterviewSessionRepository:
             return None
 
         interview.questions_asked = interview.questions_asked + [question]
-        interview.updated_at = datetime.utcnow()
+        interview.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(interview)
         return interview
@@ -2126,7 +2975,7 @@ class InterviewSessionRepository:
             return None
 
         interview.responses = interview.responses + [response]
-        interview.updated_at = datetime.utcnow()
+        interview.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(interview)
         return interview
@@ -2148,7 +2997,7 @@ class InterviewSessionRepository:
         interview.evaluation_breakdown = evaluation_breakdown
         interview.feedback = feedback
         interview.duration_minutes = duration_minutes
-        interview.updated_at = datetime.utcnow()
+        interview.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(interview)
 
@@ -2169,12 +3018,23 @@ class InterviewSessionRepository:
             .first()
         )
 
-    def get_by_session(self, session_id: str) -> List[InterviewSessionDB]:
-        """Get all interviews for a session"""
+    def get_by_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[InterviewSessionDB]:
+        """
+        Get all interviews for a session.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         return (
             self.db.query(InterviewSessionDB)
             .filter(InterviewSessionDB.session_id == session_id)
             .order_by(InterviewSessionDB.created_at)
+            .limit(limit)
+            .offset(offset)
             .all()
         )
 
@@ -2265,7 +3125,7 @@ class IncidentSimulationRepository:
             return None
 
         incident.diagnosis_process = incident.diagnosis_process + [diagnosis_step]
-        incident.updated_at = datetime.utcnow()
+        incident.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(incident)
         return incident
@@ -2291,7 +3151,7 @@ class IncidentSimulationRepository:
         incident.time_to_resolve_minutes = time_to_resolve_minutes
         incident.post_mortem = post_mortem
         incident.evaluation = evaluation
-        incident.updated_at = datetime.utcnow()
+        incident.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(incident)
 
@@ -2312,12 +3172,23 @@ class IncidentSimulationRepository:
             .first()
         )
 
-    def get_by_session(self, session_id: str) -> List[IncidentSimulationDB]:
-        """Get all incidents for a session"""
+    def get_by_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[IncidentSimulationDB]:
+        """
+        Get all incidents for a session.
+
+        ✅ FIX 3.1 Cortez5: Added limit/offset to prevent unbounded queries
+        """
         return (
             self.db.query(IncidentSimulationDB)
             .filter(IncidentSimulationDB.session_id == session_id)
             .order_by(IncidentSimulationDB.created_at)
+            .limit(limit)
+            .offset(offset)
             .all()
         )
 
@@ -2436,7 +3307,7 @@ class LTIDeploymentRepository:
             return None
 
         deployment.is_active = False
-        deployment.updated_at = datetime.utcnow()
+        deployment.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(deployment)
 
@@ -2552,7 +3423,7 @@ class LTISessionRepository:
             return None
 
         lti_session.session_id = session_id
-        lti_session.updated_at = datetime.utcnow()
+        lti_session.updated_at = utc_now()
         self.db.commit()
         self.db.refresh(lti_session)
 
@@ -2561,3 +3432,417 @@ class LTISessionRepository:
             extra={"lti_session_id": lti_session.id, "session_id": session_id},
         )
         return lti_session
+
+
+# =============================================================================
+# FIX 3.2: SimulatorEventRepository
+# =============================================================================
+
+
+class SimulatorEventRepository:
+    """
+    Repository for simulator events (S-IA-X)
+
+    Provides access to SimulatorEventDB records without direct queries in routers.
+    """
+
+    def __init__(self, db_session: Session):
+        self.db = db_session
+
+    def create(
+        self,
+        session_id: str,
+        student_id: str,
+        simulator_type: str,
+        event_type: str,
+        event_data: dict,
+        description: Optional[str] = None,
+        severity: Optional[str] = None,
+    ) -> SimulatorEventDB:
+        """Create a new simulator event"""
+        event = SimulatorEventDB(
+            id=str(uuid4()),
+            session_id=session_id,
+            student_id=student_id,
+            simulator_type=simulator_type,
+            event_type=event_type,
+            event_data=event_data or {},
+            description=description,
+            severity=severity,
+        )
+        self.db.add(event)
+        self.db.commit()
+        self.db.refresh(event)
+
+        logger.info(
+            "Simulator event created",
+            extra={
+                "event_id": event.id,
+                "session_id": session_id,
+                "simulator_type": simulator_type,
+                "event_type": event_type,
+            },
+        )
+        return event
+
+    def get_by_id(self, event_id: str) -> Optional[SimulatorEventDB]:
+        """Get simulator event by ID"""
+        return (
+            self.db.query(SimulatorEventDB)
+            .filter(SimulatorEventDB.id == event_id)
+            .first()
+        )
+
+    def get_by_session(
+        self, session_id: str, limit: int = 100
+    ) -> List[SimulatorEventDB]:
+        """Get all events for a session ordered by timestamp"""
+        return (
+            self.db.query(SimulatorEventDB)
+            .filter(SimulatorEventDB.session_id == session_id)
+            .order_by(SimulatorEventDB.timestamp)
+            .limit(limit)
+            .all()
+        )
+
+    def get_by_student(
+        self, student_id: str, limit: int = 100
+    ) -> List[SimulatorEventDB]:
+        """Get all events for a student ordered by timestamp descending"""
+        return (
+            self.db.query(SimulatorEventDB)
+            .filter(SimulatorEventDB.student_id == student_id)
+            .order_by(desc(SimulatorEventDB.timestamp))
+            .limit(limit)
+            .all()
+        )
+
+    def get_by_simulator_type(
+        self, session_id: str, simulator_type: str
+    ) -> List[SimulatorEventDB]:
+        """Get events for a specific simulator type in a session"""
+        return (
+            self.db.query(SimulatorEventDB)
+            .filter(
+                SimulatorEventDB.session_id == session_id,
+                SimulatorEventDB.simulator_type == simulator_type,
+            )
+            .order_by(SimulatorEventDB.timestamp)
+            .all()
+        )
+
+    def get_by_event_type(
+        self, session_id: str, event_type: str
+    ) -> List[SimulatorEventDB]:
+        """Get events of a specific type in a session"""
+        return (
+            self.db.query(SimulatorEventDB)
+            .filter(
+                SimulatorEventDB.session_id == session_id,
+                SimulatorEventDB.event_type == event_type,
+            )
+            .order_by(SimulatorEventDB.timestamp)
+            .all()
+        )
+
+    def count_by_session(self, session_id: str) -> int:
+        """Count total events in a session"""
+        return (
+            self.db.query(SimulatorEventDB)
+            .filter(SimulatorEventDB.session_id == session_id)
+            .count()
+        )
+
+    def get_event_types_count(self, session_id: str) -> Dict[str, int]:
+        """Get count of events by type for a session"""
+        from sqlalchemy import func
+
+        results = (
+            self.db.query(
+                SimulatorEventDB.event_type,
+                func.count(SimulatorEventDB.id).label("count"),
+            )
+            .filter(SimulatorEventDB.session_id == session_id)
+            .group_by(SimulatorEventDB.event_type)
+            .all()
+        )
+        return {event_type: count for event_type, count in results}
+
+    def delete_by_session(self, session_id: str) -> int:
+        """Delete all events for a session (cascade from session delete)"""
+        deleted = (
+            self.db.query(SimulatorEventDB)
+            .filter(SimulatorEventDB.session_id == session_id)
+            .delete()
+        )
+        self.db.commit()
+        return deleted
+
+
+# =============================================================================
+# CORTEZ3 FIX 3.1: StudentProfileRepository
+# =============================================================================
+
+
+class StudentProfileRepository:
+    """
+    Repository for student profile operations (Cortez3 Fix 3.1)
+
+    Manages student profiles with analytics and risk metrics.
+    """
+
+    def __init__(self, db_session: Session):
+        self.db = db_session
+
+    def create(
+        self,
+        student_id: str,
+        user_id: Optional[str] = None,
+        name: str = "",
+        email: str = "",
+        academic_program: Optional[str] = None,
+        current_semester: Optional[int] = None,
+    ) -> StudentProfileDB:
+        """
+        Create a new student profile.
+
+        Args:
+            student_id: Unique student identifier
+            user_id: Optional user ID for authenticated students
+            name: Student name
+            email: Student email
+            academic_program: Academic program/major
+            current_semester: Current semester number
+
+        Returns:
+            Created StudentProfileDB instance
+        """
+        profile = StudentProfileDB(
+            id=str(uuid4()),
+            student_id=student_id,
+            user_id=user_id,
+            name=name,
+            email=email,
+            academic_program=academic_program,
+            current_semester=current_semester,
+            total_sessions=0,
+            avg_ai_dependency=0.0,
+            identified_risks=[],
+            competency_evolution={},
+        )
+        self.db.add(profile)
+        self.db.commit()
+        self.db.refresh(profile)
+
+        logger.info(
+            "Student profile created",
+            extra={"student_id": student_id, "profile_id": profile.id}
+        )
+        return profile
+
+    def get_by_id(self, id: str) -> Optional[StudentProfileDB]:
+        """Get profile by internal ID."""
+        return self.db.query(StudentProfileDB).filter(
+            StudentProfileDB.id == id
+        ).first()
+
+    def get_by_student_id(self, student_id: str) -> Optional[StudentProfileDB]:
+        """Get profile by student_id (unique identifier)."""
+        return self.db.query(StudentProfileDB).filter(
+            StudentProfileDB.student_id == student_id
+        ).first()
+
+    def get_by_user_id(self, user_id: str) -> Optional[StudentProfileDB]:
+        """Get profile by user_id (authenticated user)."""
+        return self.db.query(StudentProfileDB).filter(
+            StudentProfileDB.user_id == user_id
+        ).first()
+
+    def get_all(self, limit: int = 100, offset: int = 0) -> List[StudentProfileDB]:
+        """
+        List all profiles with pagination.
+
+        Args:
+            limit: Maximum number of records (default 100)
+            offset: Number of records to skip
+
+        Returns:
+            List of StudentProfileDB instances
+        """
+        return (
+            self.db.query(StudentProfileDB)
+            .order_by(desc(StudentProfileDB.created_at))
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+
+    def update_analytics(
+        self,
+        student_id: str,
+        total_sessions: int,
+        avg_ai_dependency: float,
+        identified_risks: List[str],
+        competency_evolution: Dict[str, Any],
+    ) -> Optional[StudentProfileDB]:
+        """
+        Update student analytics metrics.
+
+        Args:
+            student_id: Student identifier
+            total_sessions: Total number of sessions
+            avg_ai_dependency: Average AI dependency score (0.0-1.0)
+            identified_risks: List of identified risk types
+            competency_evolution: Evolution of competencies over time
+
+        Returns:
+            Updated StudentProfileDB or None if not found
+        """
+        profile = self.get_by_student_id(student_id)
+        if not profile:
+            return None
+
+        profile.total_sessions = total_sessions
+        profile.avg_ai_dependency = avg_ai_dependency
+        profile.identified_risks = identified_risks
+        profile.competency_evolution = competency_evolution
+        profile.updated_at = utc_now()
+
+        self.db.commit()
+        self.db.refresh(profile)
+
+        logger.info(
+            "Student analytics updated",
+            extra={
+                "student_id": student_id,
+                "total_sessions": total_sessions,
+                "avg_ai_dependency": avg_ai_dependency
+            }
+        )
+        return profile
+
+    def get_at_risk_students(
+        self,
+        ai_dependency_threshold: float = 0.7
+    ) -> List[StudentProfileDB]:
+        """
+        Get students with high AI dependency risk.
+
+        Args:
+            ai_dependency_threshold: Minimum AI dependency score to consider at-risk
+
+        Returns:
+            List of at-risk student profiles, ordered by AI dependency (descending)
+        """
+        return (
+            self.db.query(StudentProfileDB)
+            .filter(StudentProfileDB.avg_ai_dependency >= ai_dependency_threshold)
+            .order_by(desc(StudentProfileDB.avg_ai_dependency))
+            .all()
+        )
+
+    def get_by_academic_program(
+        self,
+        academic_program: str,
+        limit: int = 100
+    ) -> List[StudentProfileDB]:
+        """
+        Get students by academic program.
+
+        Args:
+            academic_program: Academic program/major
+            limit: Maximum number of records
+
+        Returns:
+            List of StudentProfileDB instances
+        """
+        return (
+            self.db.query(StudentProfileDB)
+            .filter(StudentProfileDB.academic_program == academic_program)
+            .order_by(desc(StudentProfileDB.created_at))
+            .limit(limit)
+            .all()
+        )
+
+    def update_profile(
+        self,
+        student_id: str,
+        name: Optional[str] = None,
+        email: Optional[str] = None,
+        academic_program: Optional[str] = None,
+        current_semester: Optional[int] = None,
+    ) -> Optional[StudentProfileDB]:
+        """
+        Update student profile information.
+
+        Args:
+            student_id: Student identifier
+            name: New name (optional)
+            email: New email (optional)
+            academic_program: New academic program (optional)
+            current_semester: New semester (optional)
+
+        Returns:
+            Updated StudentProfileDB or None if not found
+        """
+        profile = self.get_by_student_id(student_id)
+        if not profile:
+            return None
+
+        if name is not None:
+            profile.name = name
+        if email is not None:
+            profile.email = email
+        if academic_program is not None:
+            profile.academic_program = academic_program
+        if current_semester is not None:
+            profile.current_semester = current_semester
+
+        profile.updated_at = utc_now()
+        self.db.commit()
+        self.db.refresh(profile)
+
+        logger.info("Student profile updated", extra={"student_id": student_id})
+        return profile
+
+    def delete(self, student_id: str) -> bool:
+        """
+        Delete student profile.
+
+        Args:
+            student_id: Student identifier
+
+        Returns:
+            True if deleted, False if not found
+        """
+        profile = self.get_by_student_id(student_id)
+        if not profile:
+            return False
+
+        self.db.delete(profile)
+        self.db.commit()
+
+        logger.warning("Student profile deleted", extra={"student_id": student_id})
+        return True
+
+    def get_by_ids(self, student_ids: List[str]) -> Dict[str, StudentProfileDB]:
+        """
+        Get multiple student profiles by IDs in a single query (batch loading).
+
+        ✅ FIX 3.5 Cortez5: Batch loading to prevent N+1 queries
+
+        Args:
+            student_ids: List of student IDs to fetch
+
+        Returns:
+            Dictionary mapping student_id to StudentProfileDB (missing IDs not in dict)
+        """
+        if not student_ids:
+            return {}
+
+        profiles = (
+            self.db.query(StudentProfileDB)
+            .filter(StudentProfileDB.student_id.in_(student_ids))
+            .all()
+        )
+        return {profile.student_id: profile for profile in profiles}

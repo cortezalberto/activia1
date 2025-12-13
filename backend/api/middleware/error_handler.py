@@ -5,9 +5,10 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import SQLAlchemyError
-from datetime import datetime
 import traceback
 import logging
+
+from backend.core.constants import utc_now
 
 from ..exceptions import AINativeAPIException
 from ..schemas.common import ErrorResponse, ErrorDetail
@@ -47,7 +48,7 @@ def setup_exception_handlers(app: FastAPI):
                 message=exc.detail,
                 extra=exc.extra,
             ),
-            timestamp=datetime.utcnow(),
+            timestamp=utc_now(),
         )
 
         return JSONResponse(
@@ -100,7 +101,7 @@ def setup_exception_handlers(app: FastAPI):
                 field=field,
                 extra={"errors": cleaned_errors},
             ),
-            timestamp=datetime.utcnow(),
+            timestamp=utc_now(),
         )
 
         return JSONResponse(
@@ -132,7 +133,7 @@ def setup_exception_handlers(app: FastAPI):
                 message="A database error occurred",
                 extra={"details": str(exc) if app.debug else "Contact support"},
             ),
-            timestamp=datetime.utcnow(),
+            timestamp=utc_now(),
         )
 
         return JSONResponse(
@@ -170,7 +171,7 @@ def setup_exception_handlers(app: FastAPI):
                 message="An internal server error occurred",
                 extra=extra_info if app.debug else {"details": "Contact support"},
             ),
-            timestamp=datetime.utcnow(),
+            timestamp=utc_now(),
         )
 
         return JSONResponse(

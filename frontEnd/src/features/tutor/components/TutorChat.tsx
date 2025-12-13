@@ -49,12 +49,14 @@ export const TutorChat: React.FC = () => {
     scrollToBottom();
   }, [messages]);
 
+  // FIX 7.1: Add proper dependency array (Cortez2 audit)
   useEffect(() => {
     // Update session config when mode changes
     if (sessionId) {
       updateSessionMode();
     }
-  }, [mode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, sessionId]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -90,7 +92,9 @@ Mi objetivo es ayudarte a **aprender a pensar**, no darte respuestas directas.
 
   const updateSessionMode = async () => {
     // En producción, llamaría a un endpoint PATCH para actualizar la sesión
-    console.log(`[Tutor] Mode changed to: ${mode}`);
+    if (import.meta.env.DEV) {
+      console.log(`[Tutor] Mode changed to: ${mode}`);
+    }
   };
 
   const addSystemMessage = (content: string) => {

@@ -41,6 +41,9 @@ class BaseModel:
         DateTime, default=_utc_now, onupdate=_utc_now, nullable=False
     )
 
+    # FIX 9.1 Cortez6: Sensitive fields to exclude from to_dict()
+    _SENSITIVE_FIELDS = {'hashed_password', 'launch_token'}
+
     @property
     def timestamp(self):
         """
@@ -52,10 +55,24 @@ class BaseModel:
         """
         return self.created_at
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert model to dictionary"""
+    def to_dict(self, include_sensitive: bool = False) -> Dict[str, Any]:
+        """
+        Convert model to dictionary.
+
+        FIX 9.1 Cortez6: Added filtering of sensitive fields by default.
+
+        Args:
+            include_sensitive: If True, includes sensitive fields like hashed_password.
+                             Defaults to False for security.
+
+        Returns:
+            Dictionary representation of the model.
+        """
         result = {}
         for column in self.__table__.columns:
+            # FIX 9.1 Cortez6: Skip sensitive fields unless explicitly requested
+            if not include_sensitive and column.name in self._SENSITIVE_FIELDS:
+                continue
             value = getattr(self, column.name)
             # Handle datetime serialization
             if isinstance(value, datetime):

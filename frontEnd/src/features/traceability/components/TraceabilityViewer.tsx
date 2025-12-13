@@ -12,7 +12,7 @@ interface TraceNode {
   id: string;
   level: 'N1' | 'N2' | 'N3' | 'N4';
   timestamp: string;
-  data: any;
+  data: Record<string, unknown>;
   metadata: {
     processing_time_ms?: number;
     tokens_used?: number;
@@ -27,6 +27,16 @@ interface Trace {
   nodes: TraceNode[];
   total_latency_ms: number;
   total_tokens: number;
+}
+
+interface InteractionSimple {
+  id: string;
+  timestamp?: string;
+  [key: string]: unknown;
+}
+
+interface InteractionsResponse {
+  interactions?: InteractionSimple[];
 }
 
 const LEVEL_CONFIG = {
@@ -56,10 +66,24 @@ const LEVEL_CONFIG = {
   }
 };
 
+interface SessionSummary {
+  id: string;
+  activity_id: string;
+  student_id: string;
+  mode?: SessionMode;
+  status?: string;
+}
+
+interface Interaction {
+  id: string;
+  user_input: string;
+  timestamp?: string;
+}
+
 export const TraceabilityViewer: React.FC = () => {
-  const [sessions, setSessions] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
-  const [interactions, setInteractions] = useState<any[]>([]);
+  const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [selectedInteraction, setSelectedInteraction] = useState<string | null>(null);
   const [trace, setTrace] = useState<Trace | null>(null);
   const [loading, setLoading] = useState(false);
@@ -73,8 +97,9 @@ export const TraceabilityViewer: React.FC = () => {
     try {
       const data = await sessionService.listAll();
       setSessions(data);
-    } catch (error: any) {
-      showToast(`Error cargando sesiones: ${error.message}`, 'error');
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+      showToast(`Error cargando sesiones: ${errorMessage}`, 'error');
     }
   };
 
@@ -84,10 +109,11 @@ export const TraceabilityViewer: React.FC = () => {
     setTrace(null);
 
     try {
-      const response = await httpClient.get(`/sessions/${sessionId}/interactions`);
-      setInteractions((response as any).interactions || []);
-    } catch (error: any) {
-      showToast(`Error cargando interacciones: ${error.message}`, 'error');
+      const response = await httpClient.get<InteractionsResponse>(`/sessions/${sessionId}/interactions`);
+      setInteractions(response.interactions || []);
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+      showToast(`Error cargando interacciones: ${errorMessage}`, 'error');
       setInteractions([]);
     }
   };
@@ -99,8 +125,9 @@ export const TraceabilityViewer: React.FC = () => {
     try {
       const response = await httpClient.get<Trace>(`/traceability/${interactionId}`);
       setTrace(response);
-    } catch (error: any) {
-      showToast(`Error cargando traza: ${error.message}`, 'error');
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+      showToast(`Error cargando traza: ${errorMessage}`, 'error');
       setTrace(null);
     } finally {
       setLoading(false);

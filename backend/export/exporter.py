@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field
 
+from backend.core.constants import utc_now
+
 logger = logging.getLogger(__name__)
 
 
@@ -113,7 +115,7 @@ class ResearchDataExporter:
             Metadata dictionary
         """
         return {
-            "export_timestamp": datetime.utcnow().isoformat() + "Z",
+            "export_timestamp": utc_now().isoformat() + "Z",
             "export_format": self.config.format,
             "total_records": record_count,
             "data_types": data_types,

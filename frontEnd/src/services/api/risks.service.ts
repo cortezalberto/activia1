@@ -106,6 +106,41 @@ class RisksService extends BaseApiService {
   async analyze(sessionId: string): Promise<Risk[]> {
     return this.post<Risk[]>(`/analyze-session/${sessionId}`);
   }
+
+  /**
+   * FIX 2.2: Análisis 5D de riesgos (Cortez2 audit)
+   * Backend route: GET /api/v1/risk-analysis/{session_id}
+   *
+   * Obtiene el análisis de riesgos en las 5 dimensiones:
+   * - Cognitiva (RC)
+   * - Ética (RE)
+   * - Epistémica (REp)
+   * - Técnica (RT)
+   * - Gobernanza (RG)
+   *
+   * @param sessionId - ID de la sesión a analizar
+   * @returns Análisis completo de 5 dimensiones
+   */
+  async analyze5D(sessionId: string): Promise<{
+    session_id: string;
+    overall_score: number;
+    risk_level: string;
+    dimensions: Record<string, {
+      score: number;
+      level: string;
+      indicators: string[];
+    }>;
+    top_risks: Array<{
+      dimension: string;
+      description: string;
+      severity: string;
+      mitigation: string;
+    }>;
+    recommendations: string[];
+  }> {
+    // Use risk-analysis endpoint (different from /risks)
+    return this.client.get(`/risk-analysis/${sessionId}`);
+  }
 }
 
 // Export singleton instance

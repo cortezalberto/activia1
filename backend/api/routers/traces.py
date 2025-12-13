@@ -20,6 +20,10 @@ class TraceResponse(BaseModel):
     """
     Response con información de una traza N4
 
+    FIX 10.4 Cortez10: Unified timestamp field - use created_at as primary,
+    timestamp as alias for backwards compatibility.
+    FIX 10.5 Cortez10: Use trace_metadata as field name to match ORM.
+
     Alineado con CognitiveTraceDB en database/models.py
     """
 
@@ -35,19 +39,21 @@ class TraceResponse(BaseModel):
     ai_involvement: Optional[float] = None
     # N4 Cognitive fields
     context: Optional[dict] = None
-    metadata: Optional[dict] = None  # Mapped from trace_metadata in ORM
+    # FIX 10.5 Cortez10: Use trace_metadata to match ORM field name
+    trace_metadata: Optional[dict] = Field(None, alias="metadata")
     decision_justification: Optional[str] = None
     alternatives_considered: Optional[List[str]] = None
     strategy_type: Optional[str] = None
     # Relationships
     agent_id: Optional[str] = None
     parent_trace_id: Optional[str] = None
-    # Timestamps
-    timestamp: datetime
-    created_at: Optional[datetime] = None
+    # FIX 10.4 Cortez10: Use created_at as primary timestamp, with alias for backwards compat
+    created_at: datetime = Field(..., alias="timestamp")
 
     class Config:
         from_attributes = True
+        # FIX 10.4 Cortez10: Allow both field names and aliases
+        populate_by_name = True
 
 
 @router.get(
@@ -58,7 +64,8 @@ class TraceResponse(BaseModel):
 )
 async def get_session_traces(
     session_id: str,
-    trace_level: Optional[str] = Query(None, description="Filtrar por nivel: N1, N2, N3, N4"),
+    # FIX 10.8 Cortez10: Updated documentation to match DB values
+    trace_level: Optional[str] = Query(None, description="Filtrar por nivel: n1_superficial, n2_tecnico, n3_interaccional, n4_cognitivo"),
     interaction_type: Optional[str] = Query(None, description="Filtrar por tipo de interacción"),
     cognitive_state: Optional[str] = Query(None, description="Filtrar por estado cognitivo"),
     page: int = Query(1, ge=1),
@@ -92,28 +99,28 @@ async def get_session_traces(
     if not db_session:
         raise SessionNotFoundError(session_id)
 
-    # Obtener trazas de la sesión
-    all_traces = trace_repo.get_by_session(session_id)
-
-    # Aplicar filtros
-    filtered_traces = all_traces
-
-    if trace_level:
-        filtered_traces = [t for t in filtered_traces if t.trace_level == trace_level]
-
-    if interaction_type:
-        filtered_traces = [t for t in filtered_traces if t.interaction_type == interaction_type]
-
-    if cognitive_state:
-        filtered_traces = [t for t in filtered_traces if t.cognitive_state == cognitive_state]
-
-    # Calcular paginación
-    total_items = len(filtered_traces)
+    # FIX N+1 #2: Filtrar y paginar en SQL en lugar de Python
     offset = (page - 1) * page_size
-    total_pages = (total_items + page_size - 1) // page_size
 
-    # Aplicar paginación
-    paginated_traces = filtered_traces[offset : offset + page_size]
+    # Obtener conteo total con filtros (para metadata de paginación)
+    total_items = trace_repo.count_by_session_filtered(
+        session_id=session_id,
+        trace_level=trace_level,
+        interaction_type=interaction_type,
+        cognitive_state=cognitive_state
+    )
+
+    total_pages = (total_items + page_size - 1) // page_size if total_items > 0 else 0
+
+    # Obtener trazas filtradas y paginadas directamente en SQL
+    paginated_traces = trace_repo.get_by_session_filtered(
+        session_id=session_id,
+        trace_level=trace_level,
+        interaction_type=interaction_type,
+        cognitive_state=cognitive_state,
+        limit=page_size,
+        offset=offset
+    )
 
     # Convertir a schemas de respuesta
     traces_data = [
@@ -129,14 +136,13 @@ async def get_session_traces(
             content=t.content,
             ai_involvement=t.ai_involvement,
             context=t.context,
-            metadata=t.trace_metadata,  # Usar trace_metadata del ORM
+            trace_metadata=t.trace_metadata,  # FIX 10.5 Cortez10: Use trace_metadata directly
             decision_justification=t.decision_justification,
             alternatives_considered=t.alternatives_considered,
             strategy_type=t.strategy_type,
             agent_id=t.agent_id,
             parent_trace_id=t.parent_trace_id,
-            timestamp=t.created_at,  # Usar created_at en lugar de timestamp
-            created_at=t.created_at,
+            created_at=t.created_at,  # FIX 10.4 Cortez10: Use created_at (timestamp is alias)
         )
         for t in paginated_traces
     ]
@@ -238,14 +244,13 @@ async def get_student_traces(
             content=t.content,
             ai_involvement=t.ai_involvement,
             context=t.context,
-            metadata=t.trace_metadata,  # Usar trace_metadata del ORM
+            trace_metadata=t.trace_metadata,  # FIX 10.5 Cortez10: Use trace_metadata directly
             decision_justification=t.decision_justification,
             alternatives_considered=t.alternatives_considered,
             strategy_type=t.strategy_type,
             agent_id=t.agent_id,
             parent_trace_id=t.parent_trace_id,
-            timestamp=t.created_at,  # Usar created_at en lugar de timestamp
-            created_at=t.created_at,
+            created_at=t.created_at,  # FIX 10.4 Cortez10: Use created_at (timestamp is alias)
         )
         for t in paginated_traces
     ]

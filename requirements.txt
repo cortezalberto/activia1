@@ -1,5 +1,6 @@
 # Core dependencies
 pydantic>=2.6.0
+RestrictedPython>=7.0  # Cortez3: Secure sandbox for code execution (FIX 1.1)
 pydantic-settings>=2.1.0
 python-dotenv>=1.0.0
 httpx>=0.26.0  # For Ollama HTTP requests
@@ -38,7 +39,7 @@ pytest>=8.0.0
 pytest-asyncio>=0.23.4
 pytest-cov>=4.1.0
 pytest-mock>=3.12.0
-httpx>=0.26.0
+# Note: httpx is already listed above in Core dependencies
 
 # Sprint 5 dependencies - Git N2 Traceability + Analytics
 GitPython>=3.1.40  # Git repository integration

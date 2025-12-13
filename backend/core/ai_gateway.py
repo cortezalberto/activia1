@@ -8,8 +8,18 @@ REFACTORIZADO (2025-11-19):
 - Escalable (puede funcionar con múltiples instancias)
 - Testeable (fácil mockear dependencias)
 - Cache LLM integrado (opcional, reduce costos 30-50%)
+
+FUTURE ENHANCEMENT (REC-MED-6 - Audit Cortez):
+Background Tasks for Risk Analysis:
+- Currently risk analysis runs synchronously in _analyze_risks_async()
+- For better UX and scalability, consider implementing:
+  1. FastAPI BackgroundTasks for simple async processing
+  2. Celery + Redis for distributed task queue
+  3. WebSocket notifications when analysis completes
+- This would allow immediate response to user while analysis runs in background
+- See: https://fastapi.tiangolo.com/tutorial/background-tasks/
 """
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Protocol, runtime_checkable
 from datetime import datetime
 import uuid
 import logging
@@ -53,6 +63,47 @@ def _get_metrics():
 logger = logging.getLogger(__name__)
 
 
+# Repository Protocol interfaces for type checking
+# These define the expected interface without creating circular imports
+
+@runtime_checkable
+class SessionRepositoryProtocol(Protocol):
+    """Protocol for session repository operations"""
+    def create(self, student_id: str, activity_id: str, mode: str) -> Any: ...
+    def get(self, session_id: str) -> Any: ...
+    def update(self, session_id: str, **kwargs: Any) -> Any: ...
+
+
+@runtime_checkable
+class TraceRepositoryProtocol(Protocol):
+    """Protocol for trace repository operations"""
+    def create(self, trace: CognitiveTrace) -> Any: ...
+    def get_by_session(self, session_id: str) -> List[CognitiveTrace]: ...
+
+
+@runtime_checkable
+class RiskRepositoryProtocol(Protocol):
+    """Protocol for risk repository operations"""
+    def create(self, risk: Risk) -> Any: ...
+    def get_by_session(self, session_id: str) -> List[Risk]: ...
+
+
+@runtime_checkable
+class EvaluationRepositoryProtocol(Protocol):
+    """Protocol for evaluation repository operations"""
+    def create(self, evaluation: EvaluationReport) -> Any: ...
+    def get_by_session(self, session_id: str) -> Optional[EvaluationReport]: ...
+
+
+@runtime_checkable
+class SequenceRepositoryProtocol(Protocol):
+    """Protocol for trace sequence repository operations"""
+    def create(self, sequence: TraceSequence) -> Any: ...
+    def get(self, sequence_id: str) -> Optional[TraceSequence]: ...
+    def get_by_session(self, session_id: str) -> Optional[TraceSequence]: ...
+    def update(self, sequence: TraceSequence) -> Any: ...
+
+
 class AIGateway:
     """
     AI Gateway - Orquestador central STATELESS del ecosistema AI-Native
@@ -83,11 +134,11 @@ class AIGateway:
         self,
         llm_provider: Optional[LLMProvider] = None,
         cognitive_engine: Optional[CognitiveReasoningEngine] = None,
-        session_repo: Optional[Any] = None,
-        trace_repo: Optional[Any] = None,
-        risk_repo: Optional[Any] = None,
-        evaluation_repo: Optional[Any] = None,
-        sequence_repo: Optional[Any] = None,
+        session_repo: Optional[SessionRepositoryProtocol] = None,
+        trace_repo: Optional[TraceRepositoryProtocol] = None,
+        risk_repo: Optional[RiskRepositoryProtocol] = None,
+        evaluation_repo: Optional[EvaluationRepositoryProtocol] = None,
+        sequence_repo: Optional[SequenceRepositoryProtocol] = None,
         cache: Optional[LLMResponseCache] = None,
         config: Optional[Dict[str, Any]] = None
     ):
@@ -947,6 +998,50 @@ Por favor, reformulá tu pregunta con más detalles.
 
         return risk
 
+    def _persist_risk_object(self, risk: Risk) -> None:
+        """
+        Persiste un objeto Risk existente en BD (STATELESS)
+
+        Args:
+            risk: Objeto Risk ya creado que se debe persistir
+        """
+        if self.risk_repo is not None:
+            try:
+                self.risk_repo.create(risk)
+                logger.info(
+                    "Risk persisted to database",
+                    extra={
+                        "risk_id": risk.id,
+                        "risk_type": risk.risk_type.value,
+                        "risk_level": risk.risk_level.value,
+                        "dimension": risk.dimension.value,
+                        "session_id": risk.session_id
+                    }
+                )
+                # Record Prometheus metric for risk detection
+                metrics = _get_metrics()
+                if metrics:
+                    metrics.record_risk_detection(
+                        risk_type=risk.risk_type.value,
+                        risk_level=risk.risk_level.value,
+                        dimension=risk.dimension.value
+                    )
+            except Exception as e:
+                logger.error(
+                    f"Failed to persist risk to database: {type(e).__name__}: {str(e)}",
+                    exc_info=True,
+                    extra={
+                        "risk_id": risk.id,
+                        "risk_type": risk.risk_type.value,
+                        "session_id": risk.session_id
+                    }
+                )
+        else:
+            logger.warning(
+                "Risk repository is None, cannot persist risk",
+                extra={"risk_id": risk.id, "risk_type": risk.risk_type.value}
+            )
+
     def _analyze_risks_async(
         self,
         session_id: str,
@@ -1024,6 +1119,7 @@ Por favor, reformulá tu pregunta con más detalles.
                 )
             )
             detected_risks.append(risk)
+            self._persist_risk_object(risk)  # FIX: Persistir riesgo inmediatamente
 
         # === RC2: Dependencia Excesiva de IA ===
         # Import constant to avoid hardcoded value
@@ -1049,6 +1145,7 @@ Por favor, reformulá tu pregunta con más detalles.
                 ]
             )
             detected_risks.append(risk)
+            self._persist_risk_object(risk)  # FIX: Persistir riesgo inmediatamente
 
         # === RC3: Falta de Justificación ===
         has_justification = (
@@ -1077,6 +1174,7 @@ Por favor, reformulá tu pregunta con más detalles.
                 ]
             )
             detected_risks.append(risk)
+            self._persist_risk_object(risk)  # FIX: Persistir riesgo inmediatamente
 
         # === REp1: Aceptación Acrítica ===
         # Detectar si el estudiante acepta respuestas sin cuestionarlas
@@ -1104,6 +1202,7 @@ Por favor, reformulá tu pregunta con más detalles.
                     ]
                 )
                 detected_risks.append(risk)
+                self._persist_risk_object(risk)  # FIX: Persistir riesgo inmediatamente
 
         # Log summary
         if detected_risks:
@@ -1122,8 +1221,8 @@ Por favor, reformulá tu pregunta con más detalles.
                 extra={"session_id": session_id}
             )
 
-        # Note: Risks are already persisted by _create_risk() method
-        # No additional persistence needed here
+        # FIX APPLIED: Risks are now persisted immediately via _persist_risk_object()
+        # after each _create_risk() call above
 
     def get_trace_sequence(self, session_id: str) -> Optional[TraceSequence]:
         """Obtiene la secuencia de trazas de una sesión desde BD (STATELESS)"""

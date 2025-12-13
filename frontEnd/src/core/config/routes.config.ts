@@ -18,8 +18,11 @@ export const ROUTES = {
   PLAYGROUND: '/playground'
 } as const;
 
+// Use environment variable, or relative URL for production (works with reverse proxy)
+const isDev = import.meta.env.DEV;
+
 export const API_ENDPOINTS = {
-  BASE: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1',
+  BASE: import.meta.env.VITE_API_BASE_URL || (isDev ? '/api/v1' : '/api/v1'),
   SESSIONS: '/sessions',
   INTERACTIONS: '/interactions',
   EVALUATIONS: '/evaluations',

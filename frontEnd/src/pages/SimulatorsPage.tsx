@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import api from '../services/api.legacy';
+import { simulatorsService, sessionsService } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import { Simulator, SimulatorType, Session, ChatMessage } from '../types';
 import ReactMarkdown from 'react-markdown';
@@ -51,63 +51,79 @@ export default function SimulatorsPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const abortController = new AbortController();
+
     const fetchSimulators = async () => {
       try {
-        const simulatorsList = await api.getSimulators();
-        setSimulators(simulatorsList || []);
+        const simulatorsList = await simulatorsService.list();
+
+        // Only update state if component is still mounted
+        if (!abortController.signal.aborted) {
+          setSimulators(simulatorsList || []);
+        }
       } catch (error) {
-        console.error('Error fetching simulators:', error);
-        // Mock data - using lowercase values to match backend
-        setSimulators([
-          {
-            type: 'product_owner' as SimulatorType,
-            name: 'Product Owner (PO-IA)',
-            description: 'Simula un Product Owner que revisa requisitos, prioriza backlog y cuestiona decisiones técnicas',
-            competencies: ['comunicacion_tecnica', 'analisis_requisitos', 'priorizacion'],
-            status: 'active'
-          },
-          {
-            type: 'scrum_master' as SimulatorType,
-            name: 'Scrum Master (SM-IA)',
-            description: 'Simula un Scrum Master que facilita daily standups y gestiona impedimentos',
-            competencies: ['gestion_tiempo', 'comunicacion', 'identificacion_impedimentos'],
-            status: 'active'
-          },
-          {
-            type: 'tech_interviewer' as SimulatorType,
-            name: 'Technical Interviewer (IT-IA)',
-            description: 'Simula un entrevistador técnico que evalúa conocimientos conceptuales y algorítmicos',
-            competencies: ['dominio_conceptual', 'analisis_algoritmico', 'comunicacion_tecnica'],
-            status: 'active'
-          },
-          {
-            type: 'incident_responder' as SimulatorType,
-            name: 'Incident Responder (IR-IA)',
-            description: 'Simula un ingeniero DevOps que gestiona incidentes en producción',
-            competencies: ['diagnostico_sistematico', 'priorizacion', 'documentacion'],
-            status: 'development'
-          },
-          {
-            type: 'client' as SimulatorType,
-            name: 'Client (CX-IA)',
-            description: 'Simula un cliente con requisitos ambiguos que requiere elicitación y negociación',
-            competencies: ['elicitacion_requisitos', 'negociacion', 'empatia'],
-            status: 'development'
-          },
-          {
-            type: 'devsecops' as SimulatorType,
-            name: 'DevSecOps (DSO-IA)',
-            description: 'Simula un analista de seguridad que audita código y detecta vulnerabilidades',
-            competencies: ['seguridad', 'analisis_vulnerabilidades', 'gestion_riesgo'],
-            status: 'active'
-          }
-        ]);
+        // Don't log errors if the request was aborted
+        if (!abortController.signal.aborted) {
+          console.error('Error fetching simulators:', error);
+          // Mock data - using lowercase values to match backend
+          setSimulators([
+            {
+              type: 'product_owner' as SimulatorType,
+              name: 'Product Owner (PO-IA)',
+              description: 'Simula un Product Owner que revisa requisitos, prioriza backlog y cuestiona decisiones técnicas',
+              competencies: ['comunicacion_tecnica', 'analisis_requisitos', 'priorizacion'],
+              status: 'active'
+            },
+            {
+              type: 'scrum_master' as SimulatorType,
+              name: 'Scrum Master (SM-IA)',
+              description: 'Simula un Scrum Master que facilita daily standups y gestiona impedimentos',
+              competencies: ['gestion_tiempo', 'comunicacion', 'identificacion_impedimentos'],
+              status: 'active'
+            },
+            {
+              type: 'tech_interviewer' as SimulatorType,
+              name: 'Technical Interviewer (IT-IA)',
+              description: 'Simula un entrevistador técnico que evalúa conocimientos conceptuales y algorítmicos',
+              competencies: ['dominio_conceptual', 'analisis_algoritmico', 'comunicacion_tecnica'],
+              status: 'active'
+            },
+            {
+              type: 'incident_responder' as SimulatorType,
+              name: 'Incident Responder (IR-IA)',
+              description: 'Simula un ingeniero DevOps que gestiona incidentes en producción',
+              competencies: ['diagnostico_sistematico', 'priorizacion', 'documentacion'],
+              status: 'development'
+            },
+            {
+              type: 'client' as SimulatorType,
+              name: 'Client (CX-IA)',
+              description: 'Simula un cliente con requisitos ambiguos que requiere elicitación y negociación',
+              competencies: ['elicitacion_requisitos', 'negociacion', 'empatia'],
+              status: 'development'
+            },
+            {
+              type: 'devsecops' as SimulatorType,
+              name: 'DevSecOps (DSO-IA)',
+              description: 'Simula un analista de seguridad que audita código y detecta vulnerabilidades',
+              competencies: ['seguridad', 'analisis_vulnerabilidades', 'gestion_riesgo'],
+              status: 'active'
+            }
+          ]);
+        }
       } finally {
-        setIsLoading(false);
+        if (!abortController.signal.aborted) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchSimulators();
+
+    // Cleanup: abort pending requests when component unmounts
+    return () => {
+      abortController.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -119,7 +135,7 @@ export default function SimulatorsPage() {
     setMessages([]);
 
     try {
-      const newSession = await api.createSession({
+      const newSession = await sessionsService.create({
         student_id: user?.id || 'guest',
         activity_id: `simulator_${simulator.type.toLowerCase()}`,
         mode: 'SIMULATOR',
@@ -224,7 +240,7 @@ Necesito revisar el código del último sprint antes de que pase a producción.
         content: msg.content
       }));
 
-      const result = await api.interactWithSimulator({
+      const result = await simulatorsService.interact({
         session_id: session.id,
         simulator_type: selectedSimulator.type,
         prompt: userMessage.content,

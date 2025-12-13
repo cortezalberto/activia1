@@ -1,16 +1,20 @@
 """
 Router para análisis de riesgos 5D
 """
+import json
+import logging
 from fastapi import APIRouter, Depends, HTTPException
-from typing import List
-from datetime import datetime
+from typing import List, Dict, Any
 
 from ...llm.factory import LLMProviderFactory
 from ...database.repositories import SessionRepository, TraceRepository
-from ..deps import get_session_repository, get_trace_repository
+from ..deps import get_session_repository, get_trace_repository, get_current_user, get_llm_provider
 from ..schemas.common import APIResponse
+from fastapi import Depends
 
-router = APIRouter(prefix="/risks", tags=["Risk Analysis 5D"])
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/risk-analysis", tags=["Risk Analysis 5D"])
 
 
 class RiskDimensionScore:
@@ -47,7 +51,9 @@ class RiskAnalysis5D:
 async def analyze_risks_5d(
     session_id: str,
     session_repo: SessionRepository = Depends(get_session_repository),
-    trace_repo: TraceRepository = Depends(get_trace_repository)
+    trace_repo: TraceRepository = Depends(get_trace_repository),
+    llm_provider = Depends(get_llm_provider),
+    current_user: dict = Depends(get_current_user),
 ):
     """
     Analiza riesgos en 5 dimensiones para una sesión específica:
@@ -86,9 +92,9 @@ async def analyze_risks_5d(
         ]
     }
     
-    # Llamar a Ollama para análisis 5D
-    llm = LLMProviderFactory.create_provider("ollama")
-    
+    # FIX 3.1: Use injected LLM provider (async-compatible) instead of direct factory call
+    # llm_provider is already injected via Depends(get_llm_provider)
+
     prompt = f"""Analiza los riesgos en 5 dimensiones para esta sesión educativa con IA:
 
 CONTEXTO:
@@ -137,22 +143,41 @@ Responde SOLO en formato JSON válido:
 """
     
     try:
-        response = await llm.generate(prompt, temperature=0.7, max_tokens=2000)
-        
-        # Parse JSON response
-        import json
+        # FIX 3.1: Use injected llm_provider with proper async interface
+        from ...llm.base import LLMMessage, LLMRole
+        llm_response_obj = await llm_provider.generate(
+            messages=[LLMMessage(role=LLMRole.USER, content=prompt)],
+            temperature=0.7,
+            max_tokens=2000
+        )
+        response = llm_response_obj.content
+
+        # Parse JSON response with validation
         analysis_data = json.loads(response)
-        
-        # Calcular overall score y risk level
-        dimension_scores = [
-            analysis_data["cognitive"]["score"],
-            analysis_data["ethical"]["score"],
-            analysis_data["epistemic"]["score"],
-            analysis_data["technical"]["score"],
-            analysis_data["governance"]["score"]
-        ]
+
+        # Validate required keys exist with safe access
+        required_dimensions = ["cognitive", "ethical", "epistemic", "technical", "governance"]
+        default_dimension = {"score": 3, "level": "medium", "indicators": ["No data available"]}
+
+        # Safely extract dimension scores with defaults
+        dimension_scores = []
+        validated_dimensions = {}
+        for dim in required_dimensions:
+            dim_data = analysis_data.get(dim, default_dimension)
+            if not isinstance(dim_data, dict):
+                dim_data = default_dimension
+            score = dim_data.get("score", 3)
+            if not isinstance(score, (int, float)):
+                score = 3
+            dimension_scores.append(score)
+            validated_dimensions[dim] = {
+                "score": score,
+                "level": dim_data.get("level", "medium"),
+                "indicators": dim_data.get("indicators", ["No indicators available"])
+            }
+
         overall_score = sum(dimension_scores)
-        
+
         # Determinar nivel de riesgo global
         if overall_score >= 40:
             risk_level = "critical"
@@ -162,29 +187,32 @@ Responde SOLO en formato JSON válido:
             risk_level = "medium"
         else:
             risk_level = "low"
-        
+
+        # Safely extract top_risks and recommendations
+        top_risks = analysis_data.get("top_risks", [])
+        if not isinstance(top_risks, list):
+            top_risks = []
+        recommendations = analysis_data.get("recommendations", ["Continue monitoring session activity"])
+        if not isinstance(recommendations, list):
+            recommendations = [str(recommendations)]
+
         analysis = {
             "session_id": session_id,
             "overall_score": overall_score,
             "risk_level": risk_level,
-            "dimensions": {
-                "cognitive": analysis_data["cognitive"],
-                "ethical": analysis_data["ethical"],
-                "epistemic": analysis_data["epistemic"],
-                "technical": analysis_data["technical"],
-                "governance": analysis_data["governance"]
-            },
-            "top_risks": analysis_data["top_risks"],
-            "recommendations": analysis_data["recommendations"]
+            "dimensions": validated_dimensions,
+            "top_risks": top_risks,
+            "recommendations": recommendations
         }
-        
+
         return APIResponse(
             success=True,
             message="Risk analysis completed",
             data=analysis
         )
-        
-    except json.JSONDecodeError:
+
+    except json.JSONDecodeError as e:
+        logger.warning(f"Failed to parse LLM risk analysis response: {e}")
         # Fallback: crear análisis básico
         analysis = {
             "session_id": session_id,

@@ -35,6 +35,8 @@ export type { PaginatedTracesResponse, TracesQueryParams } from './traces.servic
 export { risksService } from './risks.service';
 export { healthService } from './health.service';
 export { activitiesService } from './activities.service';
+export { exercisesService } from './exercises.service';
+export type { CodeSubmission } from './exercises.service';
 export { simulatorsService } from './simulators.service';
 export { evaluationsService } from './evaluations.service';
 export { gitService } from './git.service';

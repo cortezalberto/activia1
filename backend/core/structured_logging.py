@@ -9,6 +9,8 @@ from typing import Any, Dict
 import traceback
 from contextvars import ContextVar
 
+from backend.core.constants import utc_now
+
 # Context variables para request tracing
 request_id_var: ContextVar[str] = ContextVar('request_id', default='')
 correlation_id_var: ContextVar[str] = ContextVar('correlation_id', default='')
@@ -26,7 +28,7 @@ class StructuredLogger(logging.Logger):
     ):
         """Log con formato estructurado JSON"""
         record = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utc_now().isoformat(),
             "level": logging.getLevelName(level),
             "message": msg,
             "logger": self.name,

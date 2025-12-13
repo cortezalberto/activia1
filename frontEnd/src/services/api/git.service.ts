@@ -117,6 +117,47 @@ class GitService extends BaseApiService {
   }
 
   /**
+   * FIX 2.2: Get repository analytics for a period (Cortez2 audit)
+   * Backend route: GET /api/v1/git-analytics?period={period}
+   */
+  async getAnalytics(period: string = '30d'): Promise<{
+    repository: string;
+    branch: string;
+    period: { start: string; end: string };
+    metrics: {
+      total_commits: number;
+      avg_commits_per_day: number;
+      total_insertions: number;
+      total_deletions: number;
+      code_churn: number;
+      avg_commit_size: number;
+      refactoring_ratio: number;
+    };
+    contributors: Array<{
+      name: string;
+      email: string;
+      commits: number;
+      insertions: number;
+      deletions: number;
+      percentage: number;
+    }>;
+    trends: Array<{
+      date: string;
+      commits: number;
+      insertions: number;
+      deletions: number;
+    }>;
+    quality_indicators: {
+      message_quality_score: number;
+      avg_message_length: number;
+      conventional_commits_ratio: number;
+    };
+  }> {
+    // Use git-analytics endpoint (different from /git)
+    return this.client.get(`/git-analytics?period=${period}`);
+  }
+
+  /**
    * Get student's Git history by querying their sessions
    * Backend doesn't have direct student endpoint, so we query sessions first
    * then aggregate git traces from each session

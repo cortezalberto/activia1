@@ -113,15 +113,20 @@ class TracesService extends BaseApiService {
   /**
    * Método raw que retorna la respuesta completa del backend
    * Útil para endpoints que usan PaginatedResponse
+   *
+   * FIX: Extracción explícita para evitar confusión con doble .data
    */
   private async getRaw<T>(endpoint: string): Promise<T> {
     const { default: apiClient } = await import('./client');
     const response = await apiClient.get(`${this.baseUrl}${endpoint}`);
-    // Para PaginatedResponse, la estructura es { success, data, pagination }
-    // Queremos retornar { data, pagination }
+
+    // response.data es el APIResponse del backend: { success, data, pagination }
+    // Extraer explícitamente para claridad
+    const apiResponse = response.data;
+
     return {
-      data: response.data.data,
-      pagination: response.data.pagination,
+      data: apiResponse.data,
+      pagination: apiResponse.pagination,
     } as T;
   }
 

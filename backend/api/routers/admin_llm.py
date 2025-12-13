@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 import os
-import re
 import logging
 
 from ..schemas.common import APIResponse
@@ -145,9 +144,11 @@ class LLMProviderUpdate(BaseModel):
     "/providers",
     response_model=APIResponse[List[LLMProviderConfig]],
     summary="Listar proveedores LLM",
-    description="Lista todos los proveedores LLM disponibles con su configuración (HU-ADM-004)"
+    description="Lista todos los proveedores LLM disponibles con su configuración (HU-ADM-004). Requiere rol admin."
 )
-async def list_llm_providers() -> APIResponse[List[LLMProviderConfig]]:
+async def list_llm_providers(
+    current_user: dict = Depends(require_admin_role)
+) -> APIResponse[List[LLMProviderConfig]]:
     """
     Lista todos los proveedores LLM disponibles en el sistema.
 
@@ -235,9 +236,12 @@ async def list_llm_providers() -> APIResponse[List[LLMProviderConfig]]:
     "/providers/{provider_name}",
     response_model=APIResponse[LLMProviderConfig],
     summary="Obtener configuración de proveedor",
-    description="Obtiene la configuración detallada de un proveedor LLM específico"
+    description="Obtiene la configuración detallada de un proveedor LLM específico. Requiere rol admin."
 )
-async def get_provider_config(provider_name: str) -> APIResponse[LLMProviderConfig]:
+async def get_provider_config(
+    provider_name: str,
+    current_user: dict = Depends(require_admin_role)
+) -> APIResponse[LLMProviderConfig]:
     """
     Obtiene la configuración detallada de un proveedor LLM específico.
     """
@@ -341,9 +345,11 @@ async def update_provider_config(
     "/usage/stats",
     response_model=APIResponse[Dict[str, Any]],
     summary="Obtener estadísticas de uso de LLM",
-    description="Obtiene estadísticas de uso de proveedores LLM"
+    description="Obtiene estadísticas de uso de proveedores LLM. Requiere rol admin."
 )
-async def get_llm_usage_stats() -> APIResponse[Dict[str, Any]]:
+async def get_llm_usage_stats(
+    current_user: dict = Depends(require_admin_role)
+) -> APIResponse[Dict[str, Any]]:
     """
     Obtiene estadísticas de uso de proveedores LLM.
 
@@ -406,11 +412,12 @@ async def get_llm_usage_stats() -> APIResponse[Dict[str, Any]]:
     "/test",
     response_model=APIResponse[Dict[str, Any]],
     summary="Probar conexión con proveedor LLM",
-    description="Verifica que un proveedor LLM esté configurado correctamente y responda"
+    description="Verifica que un proveedor LLM esté configurado correctamente y responda. Requiere rol admin."
 )
 async def test_llm_connection(
     provider: str,
-    model: Optional[str] = None
+    model: Optional[str] = None,
+    current_user: dict = Depends(require_admin_role)
 ) -> APIResponse[Dict[str, Any]]:
     """
     Prueba la conexión con un proveedor LLM específico.
@@ -487,9 +494,11 @@ async def test_llm_connection(
     "/metrics",
     response_model=APIResponse[Dict[str, Any]],
     summary="Obtener métricas del sistema",
-    description="Obtiene métricas generales del sistema para el panel de administración"
+    description="Obtiene métricas generales del sistema para el panel de administración. Requiere rol admin."
 )
-async def get_system_metrics() -> APIResponse[Dict[str, Any]]:
+async def get_system_metrics(
+    current_user: dict = Depends(require_admin_role)
+) -> APIResponse[Dict[str, Any]]:
     """
     Obtiene métricas generales del sistema.
 
@@ -503,11 +512,11 @@ async def get_system_metrics() -> APIResponse[Dict[str, Any]]:
     **NOTA**: En el MVP, retorna datos de ejemplo.
     En producción, esto debería consultar la base de datos y servicios.
     """
-    from datetime import datetime
+    from backend.core.constants import utc_now
 
     # En el MVP, retornamos datos de ejemplo
     metrics = {
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": utc_now().isoformat(),
         "total_users": 45,
         "active_sessions": 12,
         "total_sessions_today": 28,
@@ -521,7 +530,7 @@ async def get_system_metrics() -> APIResponse[Dict[str, Any]]:
                 "total_tokens": 245000,
                 "avg_response_time_ms": 50.2,
                 "error_rate": 0.01,
-                "last_used": datetime.utcnow().isoformat()
+                "last_used": utc_now().isoformat()
             },
             {
                 "provider": "ollama",
@@ -530,7 +539,7 @@ async def get_system_metrics() -> APIResponse[Dict[str, Any]]:
                 "total_tokens": 100678,
                 "avg_response_time_ms": 320.5,
                 "error_rate": 0.02,
-                "last_used": datetime.utcnow().isoformat()
+                "last_used": utc_now().isoformat()
             }
         ],
         "storage_used_mb": 128.5,

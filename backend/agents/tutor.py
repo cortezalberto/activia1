@@ -332,15 +332,15 @@ class TutorCognitivoAgent:
                 # Fallback a método legacy
                 response_type = strategy.get("response_type", "socratic_questioning")
                 if response_type == "socratic_questioning":
-                    legacy_response = self._generate_socratic_response(
+                    legacy_response = await self._generate_socratic_response(
                         student_prompt, analysis.cognitive_state, strategy
                     )
                 elif response_type == "conceptual_explanation":
-                    legacy_response = self._generate_conceptual_explanation(
+                    legacy_response = await self._generate_conceptual_explanation(
                         student_prompt, analysis.cognitive_state, strategy
                     )
                 elif response_type == "guided_hints":
-                    legacy_response = self._generate_guided_hints(
+                    legacy_response = await self._generate_guided_hints(
                         student_prompt, analysis.cognitive_state, strategy, None
                     )
                 else:
@@ -350,17 +350,17 @@ class TutorCognitivoAgent:
         else:
             # Sin LLM provider, usar método legacy
             response_type = strategy.get("response_type", "socratic_questioning")
-            
+
             if response_type == "socratic_questioning":
-                legacy_response = self._generate_socratic_response(
+                legacy_response = await self._generate_socratic_response(
                     student_prompt, analysis.cognitive_state, strategy
                 )
             elif response_type == "conceptual_explanation":
-                legacy_response = self._generate_conceptual_explanation(
+                legacy_response = await self._generate_conceptual_explanation(
                     student_prompt, analysis.cognitive_state, strategy
                 )
             elif response_type == "guided_hints":
-                legacy_response = self._generate_guided_hints(
+                legacy_response = await self._generate_guided_hints(
                     student_prompt, analysis.cognitive_state, strategy, None
                 )
             else:
@@ -829,7 +829,7 @@ Una vez que compartas tu razonamiento, podré orientarte de manera precisa.
         """Formatea lista de preguntas"""
         return "\n".join([f"{i+1}. {q}" for i, q in enumerate(questions)])
 
-    def _generate_conceptual_explanation(
+    async def _generate_conceptual_explanation(
         self,
         prompt: str,
         cognitive_state: str,
@@ -844,7 +844,7 @@ Una vez que compartas tu razonamiento, podré orientarte de manera precisa.
         if self.llm_provider:
             try:
                 logger.info(f"Generating conceptual explanation with LLM for: {prompt[:50]}...")
-                return self._generate_conceptual_with_llm(prompt, cognitive_state, strategy)
+                return await self._generate_conceptual_with_llm(prompt, cognitive_state, strategy)
             except Exception as e:
                 logger.error(f"LLM generation failed for conceptual explanation: {type(e).__name__}: {str(e)}")
                 pass
@@ -889,7 +889,7 @@ pensás aplicarlos a tu problema? ¿Qué parte querés que profundice?
             }
         }
 
-    def _generate_guided_hints(
+    async def _generate_guided_hints(
         self,
         prompt: str,
         cognitive_state: str,
@@ -912,7 +912,7 @@ pensás aplicarlos a tu problema? ¿Qué parte querés que profundice?
         if self.llm_provider:
             try:
                 logger.info(f"Generating guided hints with LLM for: {prompt[:50]}...")
-                return self._generate_hints_with_llm(prompt, cognitive_state, strategy, student_history)
+                return await self._generate_hints_with_llm(prompt, cognitive_state, strategy, student_history)
             except Exception as e:
                 logger.error(f"LLM generation failed for hints: {type(e).__name__}: {str(e)}")
                 pass

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api.legacy';
+import { sessionsService } from '../services/api';
 import { Session, CognitivePath } from '../types';
 import {
   BarChart3,
@@ -23,18 +23,36 @@ export default function AnalyticsPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    const abortController = new AbortController();
+
     const fetchData = async () => {
       try {
-        const response = await api.getSessions(user?.id);
-        setSessions(response || []);
+        // FIX 2.5: Correct signature - sessionsService.list(studentId, pagination?)
+        const response = await sessionsService.list(user?.id || '');
+
+        // Only update state if component is still mounted
+        if (!abortController.signal.aborted) {
+          // FIX 2.5: Extract data array from paginated response
+          setSessions(response?.data || []);
+        }
       } catch (error) {
-        console.error('Error fetching data:', error);
+        // Don't log errors if the request was aborted
+        if (!abortController.signal.aborted) {
+          console.error('Error fetching data:', error);
+        }
       } finally {
-        setIsLoading(false);
+        if (!abortController.signal.aborted) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchData();
+
+    // Cleanup: abort pending requests when component unmounts
+    return () => {
+      abortController.abort();
+    };
   }, [user]);
 
   // Calculate statistics
@@ -51,18 +69,29 @@ export default function AnalyticsPage() {
     PRACTICE: sessions.filter(s => s.mode === 'PRACTICE').length
   };
 
-  // Weekly activity (mock data for demo)
-  const weeklyActivity = [
-    { day: 'Lun', sessions: 3, interactions: 24 },
-    { day: 'Mar', sessions: 2, interactions: 18 },
-    { day: 'Mié', sessions: 4, interactions: 32 },
-    { day: 'Jue', sessions: 1, interactions: 8 },
-    { day: 'Vie', sessions: 5, interactions: 45 },
-    { day: 'Sáb', sessions: 2, interactions: 15 },
-    { day: 'Dom', sessions: 0, interactions: 0 }
-  ];
+  // FIX 2.7: Calculate weekly activity from real session data
+  const calculateWeeklyActivity = () => {
+    const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const weekData = days.map(day => ({ day, sessions: 0, interactions: 0 }));
 
-  const maxInteractions = Math.max(...weeklyActivity.map(d => d.interactions));
+    // Get sessions from last 7 days
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    sessions
+      .filter(s => new Date(s.created_at) >= weekAgo)
+      .forEach(session => {
+        const dayIndex = new Date(session.created_at).getDay();
+        weekData[dayIndex].sessions += 1;
+        weekData[dayIndex].interactions += session.trace_count || 0;
+      });
+
+    // Reorder to start with Monday (Lun)
+    return [...weekData.slice(1), weekData[0]];
+  };
+
+  const weeklyActivity = calculateWeeklyActivity();
+  const maxInteractions = Math.max(...weeklyActivity.map(d => d.interactions), 1);
 
   if (isLoading) {
     return (
@@ -253,15 +282,28 @@ export default function AnalyticsPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="p-4 rounded-xl bg-[var(--bg-card)]/50 backdrop-blur-sm">
                 <p className="text-sm font-medium text-[var(--text-primary)] mb-1">Mejor día</p>
-                <p className="text-xs text-[var(--text-muted)]">Viernes con 45 interacciones</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {/* FIX 2.7: Calculate from real data */}
+                  {weeklyActivity.reduce((best, day) => day.interactions > best.interactions ? day : best, weeklyActivity[0]).day} con {Math.max(...weeklyActivity.map(d => d.interactions))} interacciones
+                </p>
               </div>
               <div className="p-4 rounded-xl bg-[var(--bg-card)]/50 backdrop-blur-sm">
                 <p className="text-sm font-medium text-[var(--text-primary)] mb-1">Modo favorito</p>
-                <p className="text-xs text-[var(--text-muted)]">Tutor IA ({sessionsByMode.TUTOR} sesiones)</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {/* FIX 2.7: Calculate from real data */}
+                  {sessionsByMode.TUTOR >= sessionsByMode.SIMULATOR && sessionsByMode.TUTOR >= sessionsByMode.PRACTICE
+                    ? `Tutor IA (${sessionsByMode.TUTOR} sesiones)`
+                    : sessionsByMode.SIMULATOR >= sessionsByMode.PRACTICE
+                    ? `Simuladores (${sessionsByMode.SIMULATOR} sesiones)`
+                    : `Práctica (${sessionsByMode.PRACTICE} sesiones)`}
+                </p>
               </div>
               <div className="p-4 rounded-xl bg-[var(--bg-card)]/50 backdrop-blur-sm">
-                <p className="text-sm font-medium text-[var(--text-primary)] mb-1">Racha actual</p>
-                <p className="text-xs text-[var(--text-muted)]">3 días consecutivos 🔥</p>
+                <p className="text-sm font-medium text-[var(--text-primary)] mb-1">Sesiones esta semana</p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {/* FIX 2.7: Calculate from real data */}
+                  {weeklyActivity.reduce((sum, d) => sum + d.sessions, 0)} sesiones
+                </p>
               </div>
             </div>
           </div>

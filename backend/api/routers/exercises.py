@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, status
+from fastapi import APIRouter, HTTPException, Depends, status, Request
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
@@ -7,12 +7,17 @@ import tempfile
 import os
 import time
 import json
+import logging
 
 from backend.database.config import get_db
 from backend.models.exercise import Exercise, UserExerciseSubmission
 from backend.api.routers.auth_new import get_current_user
 from backend.models.user import User
 from backend.llm.ollama_provider import OllamaProvider
+# FIX 1.3 Cortez3: Import rate limiter for code execution endpoint
+from backend.api.middleware.rate_limiter import limiter
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/exercises", tags=["Code Exercises"])
 
@@ -276,7 +281,7 @@ RESPONDE SOLO CON EL JSON, SIN TEXTO ADICIONAL."""
         evaluation = json.loads(content.strip())
         return evaluation
     except Exception as e:
-        print(f"Error en evaluación de IA: {e}")
+        logger.warning(f"Error en evaluación de IA: {e}", exc_info=True)
         # Fallback a evaluación básica
         base_score = (test_results['passed'] / test_results['total']) * 10 if test_results['total'] > 0 else 0
         return {
@@ -375,11 +380,14 @@ async def get_exercise(
 
 
 @router.post("/submit", response_model=SubmissionResult)
+@limiter.limit("5/minute")  # FIX 1.3 Cortez3: Rate limit code execution (DOS protection)
 async def submit_code(
+    request: Request,  # FIX 1.3 Cortez3: Required for rate limiter
     submission: CodeSubmission,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    """Envía código para evaluación"""
+    """Envía código para evaluación (requiere autenticación)"""
     # Obtener ejercicio
     exercise = db.query(Exercise).filter(Exercise.id == submission.exercise_id).first()
     
@@ -425,9 +433,9 @@ async def submit_code(
         {"passed": passed_tests, "total": total_tests}
     )
     
-    # Guardar submission (sin autenticación usar user_id genérico)
+    # Guardar submission con el usuario autenticado
     new_submission = UserExerciseSubmission(
-        user_id="anonymous",  # TODO: Implementar autenticación
+        user_id=current_user.id,
         exercise_id=exercise.id,
         submitted_code=submission.code,
         passed_tests=passed_tests,

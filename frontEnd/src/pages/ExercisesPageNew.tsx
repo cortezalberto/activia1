@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Play, CheckCircle, XCircle, Clock, Award, ChevronRight, Code, Terminal, Sparkles, BarChart3 } from 'lucide-react';
-import api from '../services/api.legacy';
+import { activitiesService } from '../services/api';
 import { Exercise, SubmissionResult } from '../types';
 import Editor from '@monaco-editor/react';
 
@@ -20,7 +20,7 @@ const ExercisesPageNew: React.FC = () => {
   const loadExercises = async () => {
     try {
       setLoading(true);
-      const exercises = await api.getExercises();
+      const exercises = await activitiesService.list();
       setExercises(exercises || []);
     } catch (error) {
       console.error('Error loading exercises:', error);
@@ -40,7 +40,7 @@ const ExercisesPageNew: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const result = await api.submitExercise({
+      const result = await activitiesService.submit({
         exercise_id: selectedExercise.id,
         code: code,
       });

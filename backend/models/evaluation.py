@@ -97,11 +97,15 @@ class GitAnalysis(BaseModel):
 
 class EvaluationReport(BaseModel):
     """
-    Informe de Evaluación Cognitiva (IEC) generado por E-IA-Proc
+    Informe de Evaluación Cognitiva (IEC) generado por E-IA-Proc.
+
+    FIX 3.1 Cortez8: Cambiado timestamp a created_at para consistencia con ORM.
+    Se mantiene alias 'timestamp' para backwards compatibility.
     """
     id: str = Field(description="ID del reporte")
     session_id: str = Field(description="ID de la sesión de aprendizaje")
-    timestamp: datetime = Field(default_factory=datetime.now)
+    # FIX 3.1 Cortez8: Renombrado a created_at para consistencia con ORM
+    created_at: datetime = Field(default_factory=datetime.now, alias="timestamp", description="Timestamp de creación")
     student_id: str = Field(description="ID del estudiante")
     activity_id: str = Field(description="ID de la actividad")
 
@@ -177,11 +181,15 @@ class EvaluationReport(BaseModel):
     trace_sequences_analyzed: int = Field(0, description="Secuencias de trazas analizadas")
 
     class Config:
+        # FIX 3.1 Cortez8: Permitir usar alias 'timestamp' para backwards compatibility
+        populate_by_name = True
         json_schema_extra = {
             "example": {
                 "id": "eval_001",
+                "session_id": "550e8400-e29b-41d4-a716-446655440000",
                 "student_id": "student_123",
                 "activity_id": "prog2_tp1",
+                "created_at": "2025-11-18T10:30:00Z",
                 "overall_competency_level": "en_desarrollo",
                 "overall_score": 7.5,
                 "key_strengths": [

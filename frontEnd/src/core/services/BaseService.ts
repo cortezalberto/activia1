@@ -4,6 +4,10 @@
 import { httpClient } from '@/core/http/HttpClient';
 import { CacheManager } from '@/core/cache/CacheManager';
 
+// Development-only logging
+const isDev = import.meta.env.DEV;
+const devLog = (message: string) => { if (isDev) console.log(message); };
+
 export interface PaginationParams {
   page?: number;
   limit?: number;
@@ -38,11 +42,11 @@ export abstract class BaseService<T> {
     const cacheKey = `GET:${url}`;
 
     if (useCache && this.cache?.has(cacheKey)) {
-      console.log(`[Cache HIT] ${url}`);
+      devLog(`[Cache HIT] ${url}`);
       return this.cache.get(cacheKey) as T;
     }
 
-    console.log(`[Cache MISS] ${url}`);
+    devLog(`[Cache MISS] ${url}`);
     const data = await httpClient.get<T>(url);
 
     if (this.cache) {
@@ -56,11 +60,11 @@ export abstract class BaseService<T> {
     const cacheKey = `LIST:${url}`;
 
     if (useCache && this.cache?.has(cacheKey)) {
-      console.log(`[Cache HIT] ${url}`);
+      devLog(`[Cache HIT] ${url}`);
       return this.cache.get(cacheKey) as T[];
     }
 
-    console.log(`[Cache MISS] ${url}`);
+    devLog(`[Cache MISS] ${url}`);
     const data = await httpClient.get<T[]>(url);
 
     if (this.cache) {
@@ -70,7 +74,7 @@ export abstract class BaseService<T> {
     return data;
   }
 
-  protected async post(url: string, payload: any): Promise<T> {
+  protected async post<P = Record<string, unknown>>(url: string, payload: P): Promise<T> {
     const data = await httpClient.post<T>(url, payload);
 
     // Invalidate related cache
@@ -79,7 +83,7 @@ export abstract class BaseService<T> {
     return data;
   }
 
-  protected async put(url: string, payload: any): Promise<T> {
+  protected async put<P = Record<string, unknown>>(url: string, payload: P): Promise<T> {
     const data = await httpClient.put<T>(url, payload);
 
     // Invalidate related cache
@@ -88,7 +92,7 @@ export abstract class BaseService<T> {
     return data;
   }
 
-  protected async patch(url: string, payload: any): Promise<T> {
+  protected async patch<P = Partial<T>>(url: string, payload: P): Promise<T> {
     const data = await httpClient.patch<T>(url, payload);
 
     // Invalidate related cache
@@ -121,26 +125,26 @@ export abstract class BaseService<T> {
     const cacheKey = `PAGINATED:${fullUrl}`;
 
     if (useCache && this.cache?.has(cacheKey)) {
-      console.log(`[Cache HIT] ${fullUrl}`);
+      devLog(`[Cache HIT] ${fullUrl}`);
       return this.cache.get(cacheKey) as PaginatedResponse<T>;
     }
 
-    console.log(`[Cache MISS] ${fullUrl}`);
+    devLog(`[Cache MISS] ${fullUrl}`);
     const data = await httpClient.get<PaginatedResponse<T>>(fullUrl);
 
     if (this.cache) {
-      this.cache.set(cacheKey, data as any);
+      this.cache.set(cacheKey, data as unknown as T);
     }
 
     return data;
   }
 
   // Debouncing for search/filter operations
-  protected debounce<Args extends any[]>(
+  protected debounce<R, Args extends unknown[]>(
     key: string,
-    fn: (...args: Args) => Promise<any>,
+    fn: (...args: Args) => Promise<R>,
     delay: number
-  ): (...args: Args) => Promise<any> {
+  ): (...args: Args) => Promise<R> {
     return (...args: Args) => {
       return new Promise((resolve, reject) => {
         const existingTimer = this.debounceTimers.get(key);
@@ -183,9 +187,10 @@ export abstract class BaseService<T> {
 
       this.abortControllers.delete(cancelKey);
       return data;
-    } catch (error: any) {
-      if (error.name === 'CanceledError') {
-        console.log(`[Request Canceled] ${url}`);
+    } catch (error: unknown) {
+      const err = error as Error & { name?: string };
+      if (err.name === 'CanceledError') {
+        devLog(`[Request Canceled] ${url}`);
         throw new Error('Request canceled');
       }
       throw error;
@@ -209,23 +214,25 @@ export abstract class BaseService<T> {
       this.cache.clear();
     }
 
-    console.log(`[Cache] Invalidated ${pattern || 'all'}`);
+    devLog(`[Cache] Invalidated ${pattern || 'all'}`);
   }
 
   // Error handling helpers
-  protected handleError(error: any, context: string): never {
+  protected handleError(error: unknown, context: string): never {
     console.error(`[${this.endpoint}] ${context}:`, error);
 
-    if (error.response) {
+    const err = error as { response?: { data?: { message?: string }; statusText?: string }; request?: unknown; message?: string };
+
+    if (err.response) {
       // Backend returned error
-      const message = error.response.data?.message || error.response.statusText;
+      const message = err.response.data?.message || err.response.statusText;
       throw new Error(`${context}: ${message}`);
-    } else if (error.request) {
+    } else if (err.request) {
       // No response received
       throw new Error(`${context}: No response from server`);
     } else {
       // Request setup error
-      throw new Error(`${context}: ${error.message}`);
+      throw new Error(`${context}: ${err.message || 'Unknown error'}`);
     }
   }
 

@@ -3,6 +3,7 @@
  */
 
 import { BaseApiService } from './base.service';
+import { ActivityDifficulty } from '@/types/api.types';
 import type {
   ActivityCreate,
   ActivityUpdate,
@@ -143,7 +144,7 @@ class ActivitiesService extends BaseApiService {
       description: source.description || undefined,
       evaluation_criteria: source.evaluation_criteria.length > 0 ? source.evaluation_criteria : undefined,
       subject: source.subject || undefined,
-      difficulty: source.difficulty as any || undefined,
+      difficulty: source.difficulty as ActivityDifficulty | undefined,
       estimated_duration_minutes: source.estimated_duration_minutes || undefined,
       tags: source.tags.length > 0 ? source.tags : undefined,
     };

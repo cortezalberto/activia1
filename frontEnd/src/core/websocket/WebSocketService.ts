@@ -18,6 +18,18 @@ interface WebSocketConfig {
 type MessageHandler = (message: WebSocketMessage) => void;
 type EventHandler = () => void;
 
+// Development-only logging helper
+const isDev = import.meta.env.DEV;
+const devLog = (message: string, ...args: any[]) => {
+  if (isDev) console.log(message, ...args);
+};
+const devWarn = (message: string, ...args: any[]) => {
+  if (isDev) console.warn(message, ...args);
+};
+const devError = (message: string, ...args: any[]) => {
+  if (isDev) console.error(message, ...args);
+};
+
 export class WebSocketService {
   private ws: WebSocket | null = null;
   private config: WebSocketConfig;
@@ -29,8 +41,12 @@ export class WebSocketService {
   private isIntentionallyClosed = false;
 
   constructor(config?: Partial<WebSocketConfig>) {
+    // FIX: Usar wss:// para HTTPS, ws:// para HTTP
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const defaultWsUrl = `${wsProtocol}//${window.location.host}/ws`;
+
     this.config = {
-      url: config?.url || `ws://${window.location.host}/ws`,
+      url: config?.url || defaultWsUrl,
       reconnectDelay: config?.reconnectDelay || 3000,
       maxReconnectAttempts: config?.maxReconnectAttempts || 10,
       heartbeatInterval: config?.heartbeatInterval || 30000
@@ -39,14 +55,14 @@ export class WebSocketService {
 
   connect(): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      console.warn('[WebSocket] Already connected');
+      devWarn('[WebSocket] Already connected');
       return;
     }
 
     this.isIntentionallyClosed = false;
 
     try {
-      console.log(`[WebSocket] Connecting to ${this.config.url}...`);
+      devLog(`[WebSocket] Connecting to ${this.config.url}...`);
       this.ws = new WebSocket(this.config.url);
 
       this.ws.onopen = this.handleOpen.bind(this);
@@ -55,13 +71,13 @@ export class WebSocketService {
       this.ws.onclose = this.handleClose.bind(this);
 
     } catch (error) {
-      console.error('[WebSocket] Connection error:', error);
+      devError('[WebSocket] Connection error:', error);
       this.scheduleReconnect();
     }
   }
 
   disconnect(): void {
-    console.log('[WebSocket] Disconnecting...');
+    devLog('[WebSocket] Disconnecting...');
     this.isIntentionallyClosed = true;
 
     this.stopHeartbeat();
@@ -77,7 +93,7 @@ export class WebSocketService {
 
   send(type: string, data: any): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      console.warn('[WebSocket] Cannot send, not connected');
+      devWarn('[WebSocket] Cannot send, not connected');
       return;
     }
 
@@ -89,9 +105,9 @@ export class WebSocketService {
 
     try {
       this.ws.send(JSON.stringify(message));
-      console.log(`[WebSocket →] ${type}`, data);
+      devLog(`[WebSocket →] ${type}`, data);
     } catch (error) {
-      console.error('[WebSocket] Send error:', error);
+      devError('[WebSocket] Send error:', error);
     }
   }
 
@@ -122,7 +138,7 @@ export class WebSocketService {
   }
 
   private handleOpen(): void {
-    console.log('[WebSocket] ✓ Connected');
+    devLog('[WebSocket] ✓ Connected');
     this.reconnectAttempts = 0;
     this.startHeartbeat();
     this.triggerEvent('connect');
@@ -131,7 +147,7 @@ export class WebSocketService {
   private handleMessage(event: MessageEvent): void {
     try {
       const message: WebSocketMessage = JSON.parse(event.data);
-      console.log(`[WebSocket ←] ${message.type}`, message.data);
+      devLog(`[WebSocket ←] ${message.type}`, message.data);
 
       // Trigger handlers for this message type
       const handlers = this.messageHandlers.get(message.type);
@@ -140,7 +156,7 @@ export class WebSocketService {
           try {
             handler(message);
           } catch (error) {
-            console.error(`[WebSocket] Handler error for ${message.type}:`, error);
+            devError(`[WebSocket] Handler error for ${message.type}:`, error);
           }
         });
       }
@@ -149,17 +165,17 @@ export class WebSocketService {
       this.triggerEvent('message');
 
     } catch (error) {
-      console.error('[WebSocket] Parse error:', error);
+      devError('[WebSocket] Parse error:', error);
     }
   }
 
   private handleError(event: Event): void {
-    console.error('[WebSocket] Error:', event);
+    devError('[WebSocket] Error:', event);
     this.triggerEvent('error');
   }
 
   private handleClose(event: CloseEvent): void {
-    console.log(`[WebSocket] Closed: ${event.code} - ${event.reason}`);
+    devLog(`[WebSocket] Closed: ${event.code} - ${event.reason}`);
 
     this.stopHeartbeat();
     this.triggerEvent('close');
@@ -168,7 +184,7 @@ export class WebSocketService {
     if (!this.isIntentionallyClosed && this.reconnectAttempts < this.config.maxReconnectAttempts) {
       this.scheduleReconnect();
     } else if (this.reconnectAttempts >= this.config.maxReconnectAttempts) {
-      console.error('[WebSocket] Max reconnect attempts reached');
+      devError('[WebSocket] Max reconnect attempts reached');
       this.triggerEvent('max_reconnect_failed');
     }
   }
@@ -181,7 +197,7 @@ export class WebSocketService {
     this.reconnectAttempts++;
     const delay = this.config.reconnectDelay * Math.min(this.reconnectAttempts, 5);
 
-    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})...`);
+    devLog(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})...`);
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -220,7 +236,7 @@ export class WebSocketService {
         try {
           handler();
         } catch (error) {
-          console.error(`[WebSocket] Event handler error for ${event}:`, error);
+          devError(`[WebSocket] Event handler error for ${event}:`, error);
         }
       });
     }

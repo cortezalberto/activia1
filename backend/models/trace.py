@@ -32,10 +32,16 @@ class CognitiveState(str, Enum):
     """
     Estados cognitivos del estudiante durante el proceso de aprendizaje.
 
+    FIX 4.1 Cortez5: Consolidated enum with both Spanish and English values
+    for backwards compatibility. Database stores lowercase values.
+
+    NOTE: This is the canonical enum for cognitive states. The enum in
+    backend/api/schemas/enums.py is for API validation and uses UPPERCASE.
+
     Movido desde core.cognitive_engine para evitar dependencia circular
     (repositories no deben importar desde core).
     """
-    # Estados principales (español)
+    # Estados principales (lowercase para BD)
     EXPLORACION = "exploracion"
     PLANIFICACION = "planificacion"
     IMPLEMENTACION = "implementacion"
@@ -43,7 +49,12 @@ class CognitiveState(str, Enum):
     VALIDACION = "validacion"
     REFLEXION = "reflexion"
 
-    # Aliases en inglés para compatibilidad con tests
+    # Estados adicionales (FIX 4.1 Cortez5: Added from schema enum)
+    CONFUSION = "confusion"
+    PROGRESANDO = "progresando"
+    ATASCADO = "atascado"
+
+    # Aliases en inglés para compatibilidad con tests y API
     EXPLORATION = "exploracion"
     PLANNING = "planificacion"
     IMPLEMENTATION = "implementacion"
@@ -51,18 +62,65 @@ class CognitiveState(str, Enum):
     VALIDATION = "validacion"
     REFLECTION = "reflexion"
 
+    # Aliases adicionales para compatibilidad con API (FIX 4.1)
+    CONFUSED = "confusion"
+    EXPLORING = "exploracion"
+    UNDERSTANDING = "exploracion"  # Maps to exploration
+    IMPLEMENTING = "implementacion"
+    STUCK = "atascado"
+    PROGRESSING = "progresando"
+    VALIDATING = "validacion"
+    REFLECTING = "reflexion"
+
     # Alias adicional para estado inicial
     INICIO = "exploracion"
+
+
+# FIX 4.1 Cortez5: Mapping for API values to DB values
+COGNITIVE_STATE_API_TO_DB = {
+    "CONFUSED": "confusion",
+    "EXPLORING": "exploracion",
+    "UNDERSTANDING": "exploracion",
+    "IMPLEMENTING": "implementacion",
+    "STUCK": "atascado",
+    "PROGRESSING": "progresando",
+    "VALIDATING": "validacion",
+    "REFLECTING": "reflexion",
+}
+
+
+def normalize_cognitive_state(value: str) -> str:
+    """
+    FIX 4.1 Cortez5: Normalize cognitive state value for database storage.
+
+    Converts API-style UPPERCASE values to DB-style lowercase values.
+
+    Args:
+        value: Cognitive state value (can be uppercase or lowercase)
+
+    Returns:
+        Normalized lowercase value for database storage
+    """
+    if value is None:
+        return None
+    upper_value = value.upper()
+    if upper_value in COGNITIVE_STATE_API_TO_DB:
+        return COGNITIVE_STATE_API_TO_DB[upper_value]
+    return value.lower()
 
 
 class CognitiveTrace(BaseModel):
     """
     Representa una traza cognitiva en el sistema N4.
     Captura el proceso completo de razonamiento híbrido humano-IA.
+
+    FIX 3.1 Cortez8: Cambiado timestamp a created_at para consistencia con ORM.
+    Se mantiene alias 'timestamp' para backwards compatibility.
     """
     id: str = Field(default="", description="Identificador único de la traza")
     session_id: str = Field(description="ID de la sesión")
-    timestamp: datetime = Field(default_factory=datetime.now)
+    # FIX 3.1 Cortez8: Renombrado a created_at para consistencia con ORM
+    created_at: datetime = Field(default_factory=datetime.now, alias="timestamp", description="Timestamp de creación")
     student_id: str = Field(description="ID del estudiante")
     activity_id: str = Field(description="ID de la actividad")
 
@@ -73,7 +131,7 @@ class CognitiveTrace(BaseModel):
     # Contenido de la traza
     content: str = Field(description="Contenido de la interacción")
     context: Dict[str, Any] = Field(default_factory=dict, description="Contexto adicional")
-    metadata: Dict[str, Any] = Field(default_factory=dict, description="Metadata adicional")
+    trace_metadata: Dict[str, Any] = Field(default_factory=dict, description="Metadata adicional (use trace_metadata for ORM consistency)")
 
     # Análisis cognitivo (N4)
     cognitive_state: Optional[str] = Field(None, description="Estado cognitivo durante la interacción")
@@ -90,12 +148,16 @@ class CognitiveTrace(BaseModel):
     parent_trace_id: Optional[str] = Field(None, description="Traza padre (para secuencias)")
 
     class Config:
+        # FIX 3.1 Cortez8: Permitir usar alias 'timestamp' para backwards compatibility
+        populate_by_name = True
         json_schema_extra = {
             "example": {
                 "id": "trace_001",
+                "session_id": "550e8400-e29b-41d4-a716-446655440000",
                 "student_id": "student_123",
                 "activity_id": "prog2_tp1",
-                "level": "n4_cognitivo",
+                "created_at": "2025-11-18T10:30:00Z",
+                "trace_level": "n4_cognitivo",
                 "interaction_type": "student_prompt",
                 "content": "¿Cómo implemento una cola con arreglos?",
                 "cognitive_intent": "comprension_estructura_datos",

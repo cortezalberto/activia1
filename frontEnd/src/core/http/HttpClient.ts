@@ -4,6 +4,11 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios';
 import { API_ENDPOINTS } from '@/core/config/routes.config';
 
+// Development-only logging
+const isDev = import.meta.env.DEV;
+const devLog = (message: string, ...args: unknown[]) => { if (isDev) console.log(message, ...args); };
+const devError = (message: string, ...args: unknown[]) => { if (isDev) console.error(message, ...args); };
+
 // Extend Axios config to include metadata
 declare module 'axios' {
   export interface InternalAxiosRequestConfig {
@@ -17,10 +22,10 @@ interface CircuitBreakerState {
   state: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 }
 
-interface RequestQueueItem {
+interface RequestQueueItem<T = unknown> {
   config: AxiosRequestConfig;
-  resolve: (value: any) => void;
-  reject: (reason: any) => void;
+  resolve: (value: T) => void;
+  reject: (reason: Error | AxiosError) => void;
 }
 
 interface HttpMetrics {
@@ -84,13 +89,13 @@ export class HttpClient {
         // Add correlation ID
         config.headers['X-Correlation-ID'] = this.generateCorrelationId();
 
-        console.log(`[HTTP →] ${config.method?.toUpperCase()} ${config.url}`);
+        devLog(`[HTTP →] ${config.method?.toUpperCase()} ${config.url}`);
         this.metrics.totalRequests++;
 
         return config;
       },
       (error) => {
-        console.error('[HTTP] Request error:', error);
+        devError('[HTTP] Request error:', error);
         return Promise.reject(error);
       }
     );
@@ -107,14 +112,17 @@ export class HttpClient {
     );
   }
 
-  private async handleError(error: AxiosError): Promise<any> {
-    const config = error.config as any;
+  private async handleError(error: AxiosError): Promise<AxiosResponse> {
+    const config = error.config as AxiosRequestConfig & { __retryCount?: number };
 
     // Record failure
     this.onFailure();
 
     // Initialize retry counter
-    if (!config || !config.__retryCount) {
+    if (!config) {
+      return Promise.reject(error);
+    }
+    if (!config.__retryCount) {
       config.__retryCount = 0;
     }
 
@@ -127,7 +135,7 @@ export class HttpClient {
       this.metrics.retriedRequests++;
 
       const delay = this.calculateBackoff(config.__retryCount);
-      console.log(
+      devLog(
         `[HTTP ↻] Retry ${config.__retryCount}/${this.RETRY_ATTEMPTS} after ${delay}ms`
       );
 
@@ -137,7 +145,7 @@ export class HttpClient {
 
     // Max retries exceeded or non-retryable error
     this.metrics.failedRequests++;
-    console.error('[HTTP ✗] Request failed:', error.message);
+    devError('[HTTP ✗] Request failed:', error.message);
 
     return Promise.reject(error);
   }
@@ -167,13 +175,13 @@ export class HttpClient {
     this.updateAverageLatency(latency);
 
     this.metrics.successfulRequests++;
-    console.log(`[HTTP ✓] ${response.config.url} (${latency}ms)`);
+    devLog(`[HTTP ✓] ${response.config.url} (${latency}ms)`);
 
     // Reset circuit breaker if in HALF_OPEN
     if (this.circuitBreaker.state === 'HALF_OPEN') {
       this.circuitBreaker.state = 'CLOSED';
       this.circuitBreaker.failures = 0;
-      console.log('[Circuit Breaker] → CLOSED (recovered)');
+      devLog('[Circuit Breaker] → CLOSED (recovered)');
     }
   }
 
@@ -184,13 +192,13 @@ export class HttpClient {
     if (this.circuitBreaker.failures >= this.FAILURE_THRESHOLD) {
       this.circuitBreaker.state = 'OPEN';
       this.metrics.circuitBreakerTrips++;
-      console.error(
+      devError(
         `[Circuit Breaker] → OPEN (${this.circuitBreaker.failures} failures)`
       );
 
       setTimeout(() => {
         this.circuitBreaker.state = 'HALF_OPEN';
-        console.log('[Circuit Breaker] → HALF_OPEN (testing)');
+        devLog('[Circuit Breaker] → HALF_OPEN (testing)');
       }, this.CIRCUIT_RESET_TIME);
     }
   }
@@ -229,19 +237,19 @@ export class HttpClient {
     return this.extractData(response);
   }
 
-  async post<T>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {
+  async post<T, D = unknown>(url: string, data?: D, config?: AxiosRequestConfig): Promise<T> {
     this.checkCircuitBreaker();
     const response = await this.client.post<T>(url, data, config);
     return this.extractData(response);
   }
 
-  async put<T>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {
+  async put<T, D = unknown>(url: string, data?: D, config?: AxiosRequestConfig): Promise<T> {
     this.checkCircuitBreaker();
     const response = await this.client.put<T>(url, data, config);
     return this.extractData(response);
   }
 
-  async patch<T>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {
+  async patch<T, D = unknown>(url: string, data?: D, config?: AxiosRequestConfig): Promise<T> {
     this.checkCircuitBreaker();
     const response = await this.client.patch<T>(url, data, config);
     return this.extractData(response);
@@ -317,5 +325,6 @@ export class HttpClient {
 // Global singleton instance
 export const httpClient = new HttpClient();
 
-// Ollama-specific client
-export const ollamaClient = new HttpClient('http://localhost:11434');
+// Ollama-specific client (uses env var or localhost for local LLM)
+const OLLAMA_URL = import.meta.env.VITE_OLLAMA_URL || 'http://localhost:11434';
+export const ollamaClient = new HttpClient(OLLAMA_URL);

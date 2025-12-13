@@ -15,7 +15,8 @@ class InteractionRequest(BaseModel):
     """Request para procesar una interacción del estudiante"""
 
     session_id: str = Field(..., min_length=1, description="ID de la sesión activa")
-    prompt: str = Field(..., min_length=1, max_length=5000, description="Prompt del estudiante")
+    # FIX FLUJO1-2: Unificar validación de longitud con frontend (mínimo 10 chars)
+    prompt: str = Field(..., min_length=10, max_length=5000, description="Prompt del estudiante (mínimo 10 caracteres)")
     context: Optional[Dict[str, Any]] = Field(None, description="Contexto adicional (código, archivos, etc.)")
     cognitive_intent: Optional[CognitiveIntent] = Field(None, description="Intención cognitiva declarada por el estudiante")
 
@@ -203,6 +204,8 @@ class InteractionResponse(BaseModel):
     trace_id: str = Field(..., description="ID de la traza N4 generada")
     risks_detected: List[str] = Field(default_factory=list, description="IDs de riesgos detectados")
     timestamp: datetime = Field(default_factory=datetime.utcnow, description="Timestamp de la interacción")
+    # FIX FLUJO1-1: Añadido tokens_used para compatibilidad con frontend
+    tokens_used: Optional[int] = Field(None, description="Tokens utilizados en la generación (si disponible)")
 
     class Config:
         json_schema_extra = {
@@ -217,7 +220,8 @@ class InteractionResponse(BaseModel):
                 "block_reason": None,
                 "trace_id": "trace_123",
                 "risks_detected": [],
-                "timestamp": "2025-11-18T10:30:00Z"
+                "timestamp": "2025-11-18T10:30:00Z",
+                "tokens_used": 150
             }
         }
 

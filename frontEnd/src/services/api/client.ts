@@ -6,9 +6,15 @@
 import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import type { APIResponse, APIError } from '@/types/api.types';
 
-// En desarrollo usa el proxy de Vite (/api), en producción usa la URL completa
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 
-  (import.meta.env.DEV ? '/api/v1' : 'http://localhost:8000/api/v1');
+// Development-only logging helpers
+const isDev = import.meta.env.DEV;
+const devLog = (message: string, ...args: unknown[]) => { if (isDev) console.log(message, ...args); };
+const devError = (message: string, ...args: unknown[]) => { if (isDev) console.error(message, ...args); };
+
+// En desarrollo usa el proxy de Vite (/api), en producción usa variable de entorno
+// IMPORTANTE: En producción, VITE_API_BASE_URL debe estar configurada
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ||
+  (isDev ? '/api/v1' : '/api/v1');
 
 // Crear instancia de axios
 const apiClient: AxiosInstance = axios.create({
@@ -24,9 +30,7 @@ const apiClient: AxiosInstance = axios.create({
 apiClient.interceptors.request.use(
   (config) => {
     // Log de request (solo en desarrollo)
-    if (import.meta.env.DEV) {
-      console.log(`[API Request] ${config.method?.toUpperCase()} ${config.url}`, config.data);
-    }
+    devLog(`[API Request] ${config.method?.toUpperCase()} ${config.url}`, config.data);
 
     // Agregar token de autenticación si existe
     const token = localStorage.getItem('access_token');
@@ -37,7 +41,7 @@ apiClient.interceptors.request.use(
     return config;
   },
   (error) => {
-    console.error('[API Request Error]', error);
+    devError('[API Request Error]', error);
     return Promise.reject(error);
   }
 );
@@ -45,17 +49,15 @@ apiClient.interceptors.request.use(
 // ==================== RESPONSE INTERCEPTOR ====================
 
 apiClient.interceptors.response.use(
-  (response: AxiosResponse<APIResponse<any>>) => {
+  (response: AxiosResponse<APIResponse<unknown>>) => {
     // Log de response (solo en desarrollo)
-    if (import.meta.env.DEV) {
-      console.log(`[API Response] ${response.config.url}`, response.data);
-    }
+    devLog(`[API Response] ${response.config.url}`, response.data);
 
     return response;
   },
   (error: AxiosError<APIError>) => {
-    // Log de error
-    console.error('[API Response Error]', error.response?.data || error.message);
+    // Log de error (solo en desarrollo)
+    devError('[API Response Error]', error.response?.data || error.message);
 
     // Manejo de errores específicos
     if (error.response) {
@@ -64,33 +66,33 @@ apiClient.interceptors.response.use(
 
       switch (status) {
         case 400:
-          console.error('[Validation Error]', data.error?.message);
+          devError('[Validation Error]', data.error?.message);
           break;
         case 401:
-          console.error('[Unauthorized]', data.error?.message);
+          devError('[Unauthorized]', data.error?.message);
           // Redirigir a login si fuera necesario
           // window.location.href = '/login';
           break;
         case 403:
-          console.error('[Forbidden - Governance Block]', data.error?.message);
+          devError('[Forbidden - Governance Block]', data.error?.message);
           break;
         case 404:
-          console.error('[Not Found]', data.error?.message);
+          devError('[Not Found]', data.error?.message);
           break;
         case 500:
-          console.error('[Server Error]', data.error?.message);
+          devError('[Server Error]', data.error?.message);
           break;
         case 503:
-          console.error('[Service Unavailable]', data.error?.message);
+          devError('[Service Unavailable]', data.error?.message);
           break;
         default:
-          console.error('[Unknown Error]', data.error?.message);
+          devError('[Unknown Error]', data.error?.message);
       }
 
       return Promise.reject(data);
     } else if (error.request) {
       // La request fue hecha pero no hubo respuesta
-      console.error('[Network Error] No response received from server');
+      devError('[Network Error] No response received from server');
       return Promise.reject({
         success: false,
         error: {
@@ -101,7 +103,7 @@ apiClient.interceptors.response.use(
       } as APIError);
     } else {
       // Error al configurar la request
-      console.error('[Request Setup Error]', error.message);
+      devError('[Request Setup Error]', error.message);
       return Promise.reject({
         success: false,
         error: {

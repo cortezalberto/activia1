@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 import logging
 import json
+import re
 
 from ...database.repositories import (
     SessionRepository,
@@ -18,12 +19,70 @@ from ..deps import (
     get_session_repository,
     get_trace_repository,
     get_llm_provider,
+    get_current_user,
 )
 from ..schemas.common import APIResponse
 from ..exceptions import SessionNotFoundError
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluations"])
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# CONSTANTS - FIX FLUJO3-3: Valid LLM response values
+# ============================================================================
+
+VALID_LEVELS = {"novice", "competent", "proficient", "expert"}
+DEFAULT_LEVEL = "competent"
+MIN_SCORE = 0.0
+MAX_SCORE = 10.0
+
+
+def _validate_score(score: float) -> float:
+    """
+    FIX FLUJO3-3: Clamp score to valid range 0-10.
+    LLM may return values outside range (e.g., 15.5, -2).
+    """
+    try:
+        score = float(score)
+    except (TypeError, ValueError):
+        return 5.0  # Default if not a valid number
+    return max(MIN_SCORE, min(MAX_SCORE, score))
+
+
+def _validate_level(level: str) -> str:
+    """
+    FIX FLUJO3-3: Validate level is a valid value.
+    LLM may return invalid levels (e.g., "invalid", "super-expert").
+    Maps to nearest valid level or returns default.
+    """
+    if not isinstance(level, str):
+        return DEFAULT_LEVEL
+
+    level_lower = level.lower().strip()
+
+    # Direct match
+    if level_lower in VALID_LEVELS:
+        return level_lower
+
+    # Common aliases/misspellings
+    level_aliases = {
+        "beginner": "novice",
+        "developing": "novice",
+        "basic": "novice",
+        "intermediate": "competent",
+        "medium": "competent",
+        "advanced": "proficient",
+        "skilled": "proficient",
+        "master": "expert",
+        "excellent": "expert",
+    }
+
+    if level_lower in level_aliases:
+        return level_aliases[level_lower]
+
+    logger.warning(f"Invalid level '{level}' from LLM, defaulting to '{DEFAULT_LEVEL}'")
+    return DEFAULT_LEVEL
 
 
 # ============================================================================
@@ -71,6 +130,7 @@ async def generate_process_evaluation(
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     llm_provider: LLMProvider = Depends(get_llm_provider),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[ProcessEvaluation]:
     """
     Genera una evaluación cognitiva completa basada en el proceso observado
@@ -189,24 +249,86 @@ IMPORTANTE: Responde SOLO el JSON, sin texto adicional."""
             
             # Extraer contenido del LLMResponse
             llm_response = llm_response_obj.content
-            
-            # Intentar parsear JSON
-            eval_data = json.loads(llm_response)
-            
-            # Construir ProcessEvaluation
+
+            # FIX DEFECTO #7: Intentar extraer JSON válido de la respuesta
+            # El LLM puede retornar texto antes/después del JSON
+            eval_data = None
+            try:
+                # Primero intentar parsear directamente
+                eval_data = json.loads(llm_response)
+            except json.JSONDecodeError:
+                # FIX 3.4: Use non-greedy regex to avoid matching too much content
+                # The greedy [\s\S]* can match beyond the JSON object
+                json_match = re.search(r'\{[\s\S]*?\}(?=\s*$|\s*```)', llm_response)
+                if not json_match:
+                    # Fallback: try balanced braces matching
+                    json_match = _find_balanced_json(llm_response)
+                if json_match:
+                    try:
+                        eval_data = json.loads(json_match.group())
+                        logger.info("Successfully extracted JSON from LLM response with extra text")
+                    except json.JSONDecodeError:
+                        logger.warning("Found JSON-like pattern but failed to parse")
+                        raise
+
+            if eval_data is None:
+                raise json.JSONDecodeError("No valid JSON found in response", llm_response, 0)
+
+            # Validate required keys exist and provide defaults
+            required_dimensions = ["planning", "execution", "debugging", "reflection", "autonomy"]
+            default_dimension = {
+                "score": 5.0,
+                "level": "developing",
+                "evidence": ["Insufficient data for detailed analysis"],
+                "recommendations": ["Continue practicing"]
+            }
+
+            # Safely extract dimensions with validation
+            # FIX FLUJO3-3: Use validation helpers for score (0-10) and level (valid values)
+            validated_dims = {}
+            for dim in required_dimensions:
+                dim_data = eval_data.get(dim, default_dimension)
+                if not isinstance(dim_data, dict):
+                    dim_data = default_dimension
+
+                # FIX FLUJO3-3: Validate and clamp score/level from LLM response
+                raw_score = dim_data.get("score", 5.0)
+                raw_level = dim_data.get("level", "competent")
+
+                validated_dims[dim] = DimensionScore(
+                    score=_validate_score(raw_score),
+                    level=_validate_level(raw_level),
+                    evidence=dim_data.get("evidence", ["No evidence available"]) if isinstance(dim_data.get("evidence"), list) else ["No evidence available"],
+                    recommendations=dim_data.get("recommendations", ["Continue practicing"]) if isinstance(dim_data.get("recommendations"), list) else ["Continue practicing"]
+                )
+
+            # FIX FLUJO3-3: Validate global fields from LLM response
+            raw_autonomy_level = eval_data.get("autonomy_level", "medium")
+            validated_autonomy_level = raw_autonomy_level if raw_autonomy_level in {"low", "medium", "high"} else "medium"
+
+            raw_metacognition = eval_data.get("metacognition_score", 5.0)
+            validated_metacognition = _validate_score(raw_metacognition)
+
+            raw_delegation = eval_data.get("delegation_ratio", 0.5)
+            try:
+                validated_delegation = max(0.0, min(1.0, float(raw_delegation)))
+            except (TypeError, ValueError):
+                validated_delegation = 0.5
+
+            # Construir ProcessEvaluation with validated data
             evaluation = ProcessEvaluation(
                 session_id=session_id,
                 student_id=session.student_id,
                 activity_id=session.activity_id,
-                planning=DimensionScore(**eval_data["planning"]),
-                execution=DimensionScore(**eval_data["execution"]),
-                debugging=DimensionScore(**eval_data["debugging"]),
-                reflection=DimensionScore(**eval_data["reflection"]),
-                autonomy=DimensionScore(**eval_data["autonomy"]),
-                autonomy_level=eval_data["autonomy_level"],
-                metacognition_score=eval_data["metacognition_score"],
-                delegation_ratio=eval_data["delegation_ratio"],
-                overall_feedback=eval_data["overall_feedback"],
+                planning=validated_dims["planning"],
+                execution=validated_dims["execution"],
+                debugging=validated_dims["debugging"],
+                reflection=validated_dims["reflection"],
+                autonomy=validated_dims["autonomy"],
+                autonomy_level=validated_autonomy_level,
+                metacognition_score=validated_metacognition,
+                delegation_ratio=validated_delegation,
+                overall_feedback=str(eval_data.get("overall_feedback", "Evaluation completed. Continue practicing to improve.")),
             )
             
             logger.info(f"✅ Generated process evaluation for session {session_id}")
@@ -238,6 +360,40 @@ IMPORTANTE: Responde SOLO el JSON, sin texto adicional."""
 # ============================================================================
 # HELPERS
 # ============================================================================
+
+
+def _find_balanced_json(text: str):
+    """
+    FIX 3.4: Find balanced JSON object in text using brace counting.
+    Returns a match-like object with .group() method or None.
+    """
+    start = text.find('{')
+    if start == -1:
+        return None
+
+    count = 0
+    end = start
+    for i, char in enumerate(text[start:], start):
+        if char == '{':
+            count += 1
+        elif char == '}':
+            count -= 1
+            if count == 0:
+                end = i + 1
+                break
+
+    if count != 0:
+        return None
+
+    # Return a simple object with group() method
+    class MatchResult:
+        def __init__(self, matched_text):
+            self._text = matched_text
+        def group(self):
+            return self._text
+
+    return MatchResult(text[start:end])
+
 
 def _format_interactions_for_prompt(traces_data: List[dict]) -> str:
     """Formatea interacciones para el prompt de Ollama"""

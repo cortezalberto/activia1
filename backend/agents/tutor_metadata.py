@@ -7,11 +7,14 @@ Registra todas las intervenciones del tutor para análisis N4:
 - Nivel de ayuda otorgado
 - Efectividad de la intervención
 """
+import logging
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 from enum import Enum
 from .tutor_rules import InterventionType, CognitiveScaffoldingLevel
 from .tutor_governance import SemaforoState
+
+logger = logging.getLogger(__name__)
 
 
 class InterventionEffectiveness(str, Enum):
@@ -480,8 +483,10 @@ class TutorMetadataTracker:
         # TODO: Implementar integración con N4 database
         # Por ahora, retornar los datos como dict para logging
         analytics = self.generate_n4_analytics(session_id)
-        
-        print(f"[N4 Export] Analytics for session {session_id}:")
-        print(analytics)
-        
+
+        logger.info(
+            f"N4 Export - Analytics for session {session_id}",
+            extra={"session_id": session_id, "analytics": analytics}
+        )
+
         return True

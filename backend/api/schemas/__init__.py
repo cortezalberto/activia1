@@ -9,6 +9,14 @@ from .common import (
     PaginatedResponse,
     PaginationMeta,
     PaginationParams,
+    # FIX 7.4 Cortez8: Type aliases
+    SessionId,
+    StudentId,
+    ActivityId,
+    UserId,
+    TraceId,
+    RiskId,
+    EvaluationId,
 )
 from .interaction import (
     InteractionHistory,
@@ -31,6 +39,60 @@ from .activity import (
     ActivityPublishRequest,
     ActivityArchiveRequest,
     PolicyConfig,
+)
+# FIX 3.1: New schemas for ORM models
+# FIX Cortez8: Added TraceSequenceResponse, TraceSequenceListResponse
+from .trace import (
+    CognitiveTraceCreate,
+    CognitiveTraceResponse,
+    CognitiveTraceListResponse,
+    TraceN4Response,
+    TraceSequenceResponse,
+    TraceSequenceListResponse,
+)
+from .risk import (
+    RiskCreate,
+    RiskResponse,
+    RiskListResponse,
+    RiskDimensionAnalysis,
+    RiskAnalysis5DResponse,
+    RiskResolveRequest,
+)
+from .evaluation import (
+    EvaluationDimensionScore,
+    EvaluationCreate,
+    EvaluationResponse,
+    EvaluationListResponse,
+    ProcessEvaluationRequest,
+    ProcessEvaluationResponse,
+)
+from .git_trace import (
+    GitFileChange,
+    GitTraceCreate,
+    GitTraceResponse,
+    GitTraceListResponse,
+    GitEvolutionResponse,
+)
+from .simulator_event import (
+    SimulatorEventCreate,
+    SimulatorEventResponse,
+    SimulatorEventListResponse,
+    SimulatorTimelineResponse,
+)
+from .enums import (
+    RiskLevel,
+    RiskDimension,
+    TraceLevel,
+    CognitiveState,
+    InteractionType,
+)
+# FIX 5.2: Tutor interaction schemas
+from .tutor import (
+    TutorInteractRequest,
+    TutorInteractResponse,
+    CreateTutorSessionRequest,
+    CreateTutorSessionResponse,
+    TutorSessionAnalytics,
 )
 
 # Sprint 5-6 schemas
@@ -115,6 +177,48 @@ __all__ = [
     "ActivityPublishRequest",
     "ActivityArchiveRequest",
     "PolicyConfig",
+    # FIX 3.1: Cognitive Trace schemas
+    "CognitiveTraceCreate",
+    "CognitiveTraceResponse",
+    "CognitiveTraceListResponse",
+    "TraceN4Response",
+    # FIX 3.1: Risk schemas
+    "RiskCreate",
+    "RiskResponse",
+    "RiskListResponse",
+    "RiskDimensionAnalysis",
+    "RiskAnalysis5DResponse",
+    "RiskResolveRequest",
+    # FIX 3.1: Evaluation schemas
+    "EvaluationDimensionScore",
+    "EvaluationCreate",
+    "EvaluationResponse",
+    "EvaluationListResponse",
+    "ProcessEvaluationRequest",
+    "ProcessEvaluationResponse",
+    # FIX 3.1: Git Trace schemas
+    "GitFileChange",
+    "GitTraceCreate",
+    "GitTraceResponse",
+    "GitTraceListResponse",
+    "GitEvolutionResponse",
+    # FIX 3.1: Simulator Event schemas
+    "SimulatorEventCreate",
+    "SimulatorEventResponse",
+    "SimulatorEventListResponse",
+    "SimulatorTimelineResponse",
+    # FIX 3.1: New enums
+    "RiskLevel",
+    "RiskDimension",
+    "TraceLevel",
+    "CognitiveState",
+    "InteractionType",
+    # FIX 5.2: Tutor schemas
+    "TutorInteractRequest",
+    "TutorInteractResponse",
+    "CreateTutorSessionRequest",
+    "CreateTutorSessionResponse",
+    "TutorSessionAnalytics",
     # Sprint 5-6 Enums
     "InterviewType",
     "DifficultyLevel",

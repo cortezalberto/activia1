@@ -18,13 +18,19 @@ from enum import Enum
 
 
 class GitEventType(str, Enum):
-    """Tipo de evento Git capturado"""
+    """
+    Tipo de evento Git capturado.
+
+    FIX 2.11 Cortez8: Agregado CHERRY_PICK para consistencia con ORM constraint.
+    """
     COMMIT = "commit"
     BRANCH_CREATE = "branch_create"
     BRANCH_DELETE = "branch_delete"
     MERGE = "merge"
     REVERT = "revert"
     TAG = "tag"
+    # FIX 2.11 Cortez8: Agregado para consistencia con ORM
+    CHERRY_PICK = "cherry_pick"
 
 
 class CodePattern(str, Enum):

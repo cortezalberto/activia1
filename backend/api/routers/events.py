@@ -7,13 +7,16 @@ Endpoints:
 - POST /events/batch - Crear múltiples eventos en batch
 """
 from typing import List, Optional
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from datetime import datetime
 from sqlalchemy.orm import Session
 
+from backend.core.constants import utc_now
+
 from ...database.models import SimulatorEventDB, SessionDB
-from ..deps import get_db
+from ..deps import get_db, get_session_repository, get_current_user
+from ...database.repositories import SessionRepository
 from ..schemas.common import APIResponse, PaginatedResponse, PaginationMeta
 from ..config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MIN_PAGE_SIZE
 
@@ -64,6 +67,8 @@ class EventResponse(BaseModel):
 async def create_event(
     event_data: EventCreate,
     db: Session = Depends(get_db),
+    session_repo: SessionRepository = Depends(get_session_repository),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[EventResponse]:
     """
     Crea un evento de simulador.
@@ -77,8 +82,8 @@ async def create_event(
     - technical_decision_made: Se tomó una decisión técnica
     - risk_identified_by_user: El usuario identificó un riesgo
     """
-    # Verificar que la sesión existe
-    session = db.query(SessionDB).filter(SessionDB.id == event_data.session_id).first()
+    # FIX 2.4: Use repository pattern instead of direct DB access
+    session = session_repo.get_by_id(event_data.session_id)
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -94,7 +99,7 @@ async def create_event(
         event_data=event_data.event_data,
         description=event_data.description,
         severity=event_data.severity,
-        timestamp=datetime.utcnow(),
+        timestamp=utc_now(),
     )
     
     db.add(db_event)
@@ -136,6 +141,7 @@ async def list_events(
     page: int = Query(1, ge=MIN_PAGE_SIZE, description="Número de página"),
     page_size: int = Query(DEFAULT_PAGE_SIZE, ge=MIN_PAGE_SIZE, le=MAX_PAGE_SIZE),
     db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
 ) -> PaginatedResponse[EventResponse]:
     """
     Lista eventos con filtros y paginación.
@@ -211,6 +217,8 @@ async def list_events(
 async def create_batch_events(
     events: List[EventCreate],
     db: Session = Depends(get_db),
+    session_repo: SessionRepository = Depends(get_session_repository),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[List[EventResponse]]:
     """
     Crea múltiples eventos en batch.
@@ -221,8 +229,8 @@ async def create_batch_events(
     created_events = []
     
     for event_data in events:
-        # Verificar sesión
-        session = db.query(SessionDB).filter(SessionDB.id == event_data.session_id).first()
+        # FIX 2.4: Use repository pattern instead of direct DB access
+        session = session_repo.get_by_id(event_data.session_id)
         if not session:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -238,7 +246,7 @@ async def create_batch_events(
             event_data=event_data.event_data,
             description=event_data.description,
             severity=event_data.severity,
-            timestamp=datetime.utcnow(),
+            timestamp=utc_now(),
         )
         
         db.add(db_event)

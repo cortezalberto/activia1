@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../services/api.legacy';
+import { activitiesService, exercisesService } from '../services/api';
 import { Exercise, SubmissionResult } from '../types';
 import Editor from '@monaco-editor/react';
 import {
@@ -32,7 +32,7 @@ export default function ExerciseDetailPage() {
       if (!id) return;
       
       try {
-        const response = await api.getExercise(id);
+        const response = await activitiesService.get(id);
         setExercise(response);
         setCode(response.starter_code || '# Escribe tu código aquí\n\ndef solution():\n    pass\n');
       } catch (error) {
@@ -68,7 +68,8 @@ export default function ExerciseDetailPage() {
     setResult(null);
 
     try {
-      const response = await api.submitExercise({
+      // FIX 2.4: Use exercisesService for code submission
+      const response = await exercisesService.submit({
         exercise_id: exercise.id,
         code: code
       });

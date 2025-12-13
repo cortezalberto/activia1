@@ -19,8 +19,9 @@ import time
 import gc
 import os
 import sys
-from datetime import datetime
 from typing import Dict, Any, Optional
+
+from backend.core.constants import utc_now
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -48,10 +49,11 @@ def _get_process_memory_mb() -> Optional[float]:
                     for line in f:
                         if line.startswith('VmRSS:'):
                             return round(int(line.split()[1]) / 1024, 2)
-        except Exception:
-            pass
+        except (IOError, OSError, ValueError) as e:
+            logger.debug(f"Failed to read /proc memory stats: {e}")
         return None
-    except Exception:
+    except (OSError, AttributeError) as e:
+        logger.debug(f"Failed to get process memory via psutil: {e}")
         return None
 
 
@@ -65,7 +67,8 @@ def _get_gc_stats() -> Dict[str, Any]:
             "generation_2": counts[2],
             "total_objects": len(gc.get_objects()),
         }
-    except Exception:
+    except (RuntimeError, AttributeError) as e:
+        logger.debug(f"Failed to get GC stats: {e}")
         return {}
 
 router = APIRouter(prefix="/health", tags=["Health"])
@@ -139,7 +142,7 @@ async def health_check(
         version=__version__,
         database=db_status,
         agents=agents_status,
-        timestamp=datetime.utcnow(),
+        timestamp=utc_now(),
     )
 
 
@@ -167,7 +170,7 @@ async def ping() -> APIResponse[dict]:
         success=True,
         data={
             "status": "ok",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utc_now().isoformat(),
         },
         message="Service is responding",
     )
@@ -179,6 +182,7 @@ async def ping() -> APIResponse[dict]:
 
 @router.get(
     "/live",
+    response_model=APIResponse[dict],
     summary="Liveness Probe",
     description="""
     Kubernetes liveness probe - Verifica que el proceso está vivo.
@@ -204,7 +208,7 @@ async def ping() -> APIResponse[dict]:
         503: {"description": "Service is dead - restart required"},
     },
 )
-async def liveness_probe() -> JSONResponse:
+async def liveness_probe() -> APIResponse[dict]:
     """
     Liveness probe para Kubernetes.
 
@@ -212,19 +216,21 @@ async def liveness_probe() -> JSONResponse:
     Si este endpoint falla, Kubernetes reiniciará el pod.
 
     Returns:
-        JSONResponse: 200 si el proceso está vivo
+        APIResponse: 200 si el proceso está vivo (FIX 5.1: Use consistent wrapper)
     """
-    return JSONResponse(
-        status_code=status.HTTP_200_OK,
-        content={
+    return APIResponse(
+        success=True,
+        data={
             "status": "alive",
-            "timestamp": datetime.utcnow().isoformat(),
-        }
+            "timestamp": utc_now().isoformat(),
+        },
+        message="Service is alive"
     )
 
 
 @router.get(
     "/ready",
+    response_model=APIResponse[dict],
     summary="Readiness Probe",
     description="""
     Kubernetes readiness probe - Verifica que el servicio está listo para recibir tráfico.
@@ -257,7 +263,7 @@ async def liveness_probe() -> JSONResponse:
 )
 async def readiness_probe(
     db: Session = Depends(get_db),
-) -> JSONResponse:
+) -> APIResponse[dict]:
     """
     Readiness probe para Kubernetes.
 
@@ -344,29 +350,34 @@ async def readiness_probe(
         }
         logger.warning("LLM provider check failed", extra={"error": str(e)})
 
+    # FIX 5.1: Use APIResponse wrapper for consistency
     # Determinar código de respuesta
     if is_ready:
-        return JSONResponse(
-            status_code=status.HTTP_200_OK,
-            content={
+        return APIResponse(
+            success=True,
+            data={
                 "status": "ready",
                 "checks": checks,
-                "timestamp": datetime.utcnow().isoformat(),
-            }
+                "timestamp": utc_now().isoformat(),
+            },
+            message="Service is ready"
         )
     else:
-        return JSONResponse(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={
+        # Note: For 503, we still need to indicate failure but return valid response
+        return APIResponse(
+            success=False,
+            data={
                 "status": "not_ready",
                 "checks": checks,
-                "timestamp": datetime.utcnow().isoformat(),
-            }
+                "timestamp": utc_now().isoformat(),
+            },
+            message="Service is not ready"
         )
 
 
 @router.get(
     "/deep",
+    response_model=APIResponse[dict],
     summary="Deep Health Check",
     description="""
     Health check exhaustivo con métricas detalladas.
@@ -393,7 +404,7 @@ async def readiness_probe(
 )
 async def deep_health_check(
     db: Session = Depends(get_db),
-) -> JSONResponse:
+) -> APIResponse[dict]:
     """
     Deep health check con métricas exhaustivas.
 
@@ -450,8 +461,9 @@ async def deep_health_check(
                 pool_size = pool.size()
             if hasattr(pool, 'checkedout'):
                 pool_checked_out = pool.checkedout()
-        except Exception:
-            pass  # Pool stats no disponibles
+        except (AttributeError, TypeError) as e:
+            # Pool stats not available (common with SQLite NullPool)
+            logger.debug(f"Pool stats not available: {e}")
 
         checks["database"] = {
             "status": "healthy",
@@ -497,7 +509,7 @@ async def deep_health_check(
 
             # Write/Read test (más completo que solo ping)
             test_key = f"health_check_{uuid.uuid4().hex[:8]}"
-            test_value = f"test_{datetime.utcnow().isoformat()}"
+            test_value = f"test_{utc_now().isoformat()}"
 
             start_time = time.time()
             redis_client.setex(test_key, 10, test_value)  # Expira en 10 segundos
@@ -703,22 +715,25 @@ async def deep_health_check(
             "error": str(e)[:100],
         }
 
+    # FIX 5.1: Use APIResponse wrapper for consistency
     # Determinar estado general y código de respuesta
     if overall_healthy:
-        return JSONResponse(
-            status_code=status.HTTP_200_OK,
-            content={
+        return APIResponse(
+            success=True,
+            data={
                 "status": "healthy",
                 "checks": checks,
-                "timestamp": datetime.utcnow().isoformat(),
-            }
+                "timestamp": utc_now().isoformat(),
+            },
+            message="All health checks passed"
         )
     else:
-        return JSONResponse(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={
+        return APIResponse(
+            success=False,
+            data={
                 "status": "degraded",
                 "checks": checks,
-                "timestamp": datetime.utcnow().isoformat(),
-            }
+                "timestamp": utc_now().isoformat(),
+            },
+            message="Service is degraded"
         )

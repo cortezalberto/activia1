@@ -4,9 +4,18 @@ Script de testing rápido para validar endpoints de eventos y trazabilidad
 USO:
     python backend/scripts/test_new_endpoints.py
 """
+import sys
+from pathlib import Path
+
+# Agregar backend al path
+backend_path = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(backend_path))
+
 import requests
 import json
 from datetime import datetime
+
+from backend.core.constants import utc_now
 
 BASE_URL = "http://localhost:8000/api/v1"
 
@@ -25,7 +34,7 @@ def print_response(response):
         try:
             data = response.json()
             print(json.dumps(data, indent=2, ensure_ascii=False))
-        except:
+        except (json.JSONDecodeError, ValueError):
             print(response.text)
     else:
         print(f"❌ ERROR: {response.text}")
@@ -79,7 +88,7 @@ def test_create_event(session_id):
         "event_type": "test_event_created",
         "event_data": {
             "test": True,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utc_now().isoformat(),
             "message": "This is a test event"
         },
         "description": "Test event created by test script",

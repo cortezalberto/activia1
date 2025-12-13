@@ -1,5 +1,6 @@
 """
 Schemas para sesiones de aprendizaje
+FIX Cortez8: Correcciones de consistencia ORM vs Pydantic
 """
 from datetime import datetime, date
 from typing import List, Optional, Dict, Any
@@ -146,21 +147,39 @@ class SessionListResponse(BaseModel):
 
 
 class SessionDetailResponse(SessionResponse):
-    """Response con detalles completos de una sesión"""
+    """
+    Response con detalles completos de una sesión.
+
+    FIX 2.3 Cortez8: Agregados campos N4 que existen en ORM.
+    """
 
     traces_summary: dict = Field(..., description="Resumen de trazas por nivel")
     risks_summary: dict = Field(..., description="Resumen de riesgos por tipo")
-    ai_dependency_score: Optional[float] = Field(None, description="Score de dependencia de IA (0-1)")
+    ai_dependency_score: Optional[float] = Field(None, ge=0, le=1, description="Score de dependencia de IA (0-1)")
+
+    # FIX 2.3 Cortez8: Campos N4 que existen en ORM SessionDB
+    learning_objective: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Objetivo de aprendizaje de la sesión"
+    )
+    cognitive_status: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Estado cognitivo actual del estudiante"
+    )
+    session_metrics: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Métricas agregadas de la sesión"
+    )
 
     class Config:
         from_attributes = True
         json_schema_extra = {
             "example": {
-                "id": "session_abc123",
+                "id": "550e8400-e29b-41d4-a716-446655440000",
                 "student_id": "student_001",
                 "activity_id": "prog2_tp1_colas",
                 "mode": "TUTOR",
-                "status": "ACTIVE",
+                "status": "active",
                 "start_time": "2025-11-18T10:00:00Z",
                 "end_time": None,
                 "trace_count": 5,
@@ -168,16 +187,30 @@ class SessionDetailResponse(SessionResponse):
                 "created_at": "2025-11-18T10:00:00Z",
                 "updated_at": "2025-11-18T10:30:00Z",
                 "traces_summary": {
-                    "N1_SUPERFICIAL": 0,
-                    "N2_TECNICO": 1,
-                    "N3_INTERACCIONAL": 2,
-                    "N4_COGNITIVO": 2
+                    "n1_superficial": 0,
+                    "n2_tecnico": 1,
+                    "n3_interaccional": 2,
+                    "n4_cognitivo": 2
                 },
                 "risks_summary": {
-                    "COGNITIVE_DELEGATION": 1,
-                    "UNCRITICAL_ACCEPTANCE": 0
+                    "cognitive_delegation": 1,
+                    "uncritical_acceptance": 0
                 },
-                "ai_dependency_score": 0.35
+                "ai_dependency_score": 0.35,
+                "learning_objective": {
+                    "title": "Implementar estructura de datos Cola",
+                    "expected_competencies": ["abstraccion", "implementacion"]
+                },
+                "cognitive_status": {
+                    "current_phase": "implementation",
+                    "autonomy_level": 0.6,
+                    "cognitive_load": "medium"
+                },
+                "session_metrics": {
+                    "total_interactions": 15,
+                    "ai_dependency_score": 0.35,
+                    "risk_events": 1
+                }
             }
         }
 
@@ -211,7 +244,14 @@ class SessionHistoryFilters(BaseModel):
 
 
 class SessionSummary(BaseModel):
-    """Resumen de una sesión para el historial"""
+    """
+    Resumen de una sesión para el historial.
+
+    FIX 1.5 Cortez8: Documentación de escalas de scores.
+    - overall_score: 0-1 (normalizado para visualización en listas)
+    - ai_dependency_score: 0-1 (consistente con otras métricas)
+    Para evaluaciones detalladas usar EvaluationResponse con escala 0-10.
+    """
 
     session_id: str = Field(..., description="ID de la sesión")
     activity_id: str = Field(..., description="ID de la actividad")
@@ -221,25 +261,27 @@ class SessionSummary(BaseModel):
     end_time: Optional[datetime] = Field(None, description="Fin")
     duration_minutes: Optional[int] = Field(None, description="Duración en minutos")
     interactions_count: int = Field(0, description="Número de interacciones")
-    ai_dependency_score: Optional[float] = Field(None, description="Score de dependencia de IA")
+    # FIX 1.5 Cortez8: Documentar escala
+    ai_dependency_score: Optional[float] = Field(None, ge=0, le=1, description="Score de dependencia de IA (0-1)")
     competency_level: Optional[str] = Field(None, description="Nivel de competencia alcanzado")
-    overall_score: Optional[float] = Field(None, description="Puntaje general (0-1)")
+    # FIX 1.5 Cortez8: overall_score normalizado (0-1) para resúmenes, diferente a evaluation (0-10)
+    overall_score: Optional[float] = Field(None, ge=0, le=1, description="Puntaje general normalizado (0-1). Para detalle usar EvaluationResponse (0-10)")
     risks_detected: int = Field(0, description="Riesgos detectados")
     critical_risks: int = Field(0, description="Riesgos críticos")
 
     class Config:
         json_schema_extra = {
             "example": {
-                "session_id": "session_abc123",
+                "session_id": "550e8400-e29b-41d4-a716-446655440000",
                 "activity_id": "prog2_tp1_colas",
                 "mode": "TUTOR",
-                "status": "COMPLETED",
+                "status": "completed",
                 "start_time": "2025-11-18T10:00:00Z",
                 "end_time": "2025-11-18T11:30:00Z",
                 "duration_minutes": 90,
                 "interactions_count": 12,
                 "ai_dependency_score": 0.35,
-                "competency_level": "INTERMEDIO",
+                "competency_level": "en_desarrollo",
                 "overall_score": 0.75,
                 "risks_detected": 2,
                 "critical_risks": 0

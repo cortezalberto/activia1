@@ -627,7 +627,7 @@ Ah, y tiene que estar lista en 2 semanas porque mi cuñado dijo que puede conseg
     # SPRINT 6: Métodos especializados para IT-IA (Technical Interviewer)
     # ========================================================================
 
-    def generar_pregunta_entrevista(
+    async def generar_pregunta_entrevista(
         self,
         tipo_entrevista: str,
         dificultad: str = "MEDIUM",
@@ -678,7 +678,7 @@ Responde SOLO con la pregunta, sin preambles ni explicaciones."""
                 LLMMessage(role=LLMRole.USER, content=f"Genera una pregunta {tipo_entrevista} de nivel {dificultad}")
             ]
 
-            response = self.llm_provider.generate(
+            response = await self.llm_provider.generate(
                 messages=messages,
                 temperature=0.8,  # Alta creatividad para preguntas variadas
                 max_tokens=300
@@ -722,7 +722,7 @@ Responde SOLO con la pregunta, sin preambles ni explicaciones."""
 
         return preguntas.get(tipo_entrevista, {}).get(dificultad, "Explicá tu enfoque para resolver problemas técnicos complejos.")
 
-    def evaluar_respuesta_entrevista(
+    async def evaluar_respuesta_entrevista(
         self,
         pregunta: str,
         respuesta: str,
@@ -777,15 +777,22 @@ Responde SOLO en formato JSON:
                 LLMMessage(role=LLMRole.USER, content=f"Respuesta del candidato:\n{respuesta}")
             ]
 
-            response = self.llm_provider.generate(
+            response = await self.llm_provider.generate(
                 messages=messages,
                 temperature=0.3,  # Baja temperatura para evaluación consistente
                 max_tokens=400
             )
 
-            # Parse JSON response
+            # Parse JSON response with explicit error handling
             import json
-            evaluation = json.loads(response.content)
+            try:
+                evaluation = json.loads(response.content)
+            except json.JSONDecodeError as json_err:
+                logger.warning(
+                    f"Failed to parse LLM response as JSON: {json_err}",
+                    extra={"raw_response": response.content[:200]}
+                )
+                return self._evaluate_response_heuristic(respuesta)
 
             logger.info(
                 "Respuesta de entrevista evaluada",
@@ -822,7 +829,7 @@ Responde SOLO en formato JSON:
             "feedback": "Evaluación básica. Para evaluación completa, configure un LLM provider."
         }
 
-    def generar_evaluacion_entrevista(
+    async def generar_evaluacion_entrevista(
         self,
         preguntas: List[Dict[str, Any]],
         respuestas: List[Dict[str, Any]],
@@ -897,7 +904,7 @@ Responde SOLO con el feedback, sin formato JSON."""
                     LLMMessage(role=LLMRole.USER, content="Genera el feedback final de la entrevista")
                 ]
 
-                response = self.llm_provider.generate(
+                response = await self.llm_provider.generate(
                     messages=messages,
                     temperature=0.6,
                     max_tokens=300
@@ -942,7 +949,7 @@ Se recomienda practicar razonamiento en voz alta y profundizar conceptos técnic
     # SPRINT 6: Métodos especializados para IR-IA (Incident Responder)
     # ========================================================================
 
-    def generar_incidente(
+    async def generar_incidente(
         self,
         tipo_incidente: str,
         severidad: str = "HIGH"
@@ -1009,14 +1016,21 @@ Responde SOLO en formato JSON:
                 LLMMessage(role=LLMRole.USER, content=f"Genera incidente {tipo_incidente} de severidad {severidad}")
             ]
 
-            response = self.llm_provider.generate(
+            response = await self.llm_provider.generate(
                 messages=messages,
                 temperature=0.7,
                 max_tokens=600
             )
 
             import json
-            incident_data = json.loads(response.content)
+            try:
+                incident_data = json.loads(response.content)
+            except json.JSONDecodeError as json_err:
+                logger.warning(
+                    f"Failed to parse incident JSON from LLM: {json_err}",
+                    extra={"raw_response": response.content[:200]}
+                )
+                return self._get_fallback_incident(tipo_incidente, severidad)
 
             logger.info(
                 "Incidente generado",
@@ -1112,7 +1126,7 @@ Responde SOLO en formato JSON:
         incident = incidents.get(tipo_incidente, incidents["API_ERROR"])
         return incident
 
-    def evaluar_resolucion_incidente(
+    async def evaluar_resolucion_incidente(
         self,
         proceso_diagnostico: List[Dict[str, Any]],
         solucion: str,
@@ -1180,14 +1194,23 @@ Responde SOLO en formato JSON:
                 LLMMessage(role=LLMRole.USER, content="Evalúa la resolución del incidente")
             ]
 
-            response = self.llm_provider.generate(
+            response = await self.llm_provider.generate(
                 messages=messages,
                 temperature=0.3,
                 max_tokens=500
             )
 
             import json
-            evaluation = json.loads(response.content)
+            try:
+                evaluation = json.loads(response.content)
+            except json.JSONDecodeError as json_err:
+                logger.warning(
+                    f"Failed to parse incident evaluation JSON from LLM: {json_err}",
+                    extra={"raw_response": response.content[:200]}
+                )
+                return self._evaluate_incident_heuristic(
+                    proceso_diagnostico, solucion, causa_raiz, post_mortem
+                )
 
             # Calcular overall score
             overall_score = sum([

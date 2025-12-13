@@ -2,8 +2,8 @@
  * Análisis de Riesgos 5D - 5 dimensiones de riesgo en uso de IA
  */
 import React, { useState, useEffect } from 'react';
-import { sessionService } from '@/core/services/SessionService';
-import { httpClient } from '@/core/http/HttpClient';
+// FIX 2.2: Use correct service pattern from services/api (Cortez2 audit)
+import { sessionsService, risksService } from '../../../services/api';
 import { SessionMode, RiskLevel } from '@/types/api.types';
 import { useToast } from '@/shared/components/Toast/Toast';
 import './RiskAnalyzer.css';
@@ -67,8 +67,24 @@ const DIMENSION_CONFIG = {
   }
 };
 
+interface SessionSummary {
+  id: string;
+  activity_id: string;
+  student_id: string;
+  mode?: SessionMode;
+  status?: string;
+}
+
+const RISK_LEVEL_COLORS: Record<string, string> = {
+  low: '#10b981',
+  medium: '#f59e0b',
+  high: '#ef4444',
+  critical: '#991b1b',
+  info: '#6b7280'
+};
+
 export const RiskAnalyzer: React.FC = () => {
-  const [sessions, setSessions] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<RiskAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
@@ -78,29 +94,33 @@ export const RiskAnalyzer: React.FC = () => {
     loadSessions();
   }, []);
 
+  // FIX 2.2: Use correct service pattern (Cortez2 audit)
   const loadSessions = async () => {
     try {
-      const data = await sessionService.listAll();
-      setSessions(data);
-    } catch (error: any) {
-      showToast(`Error cargando sesiones: ${error.message}`, 'error');
+      const response = await sessionsService.list('');
+      setSessions(response?.data || []);
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+      showToast(`Error cargando sesiones: ${errorMessage}`, 'error');
     }
   };
 
+  // FIX 2.2: Use risksService instead of httpClient directly (Cortez2 audit)
   const analyzeRisks = async (sessionId: string) => {
     setLoading(true);
     setSelectedSession(sessionId);
 
     try {
-      const response = await httpClient.get<RiskAnalysis>(`/risks/${sessionId}`);
+      const response = await risksService.analyze5D(sessionId);
       setAnalysis(response);
 
-      // Alert if critical risks
-      if (response.risk_level === RiskLevel.CRITICAL) {
-        showToast('⚠️ Riesgos críticos detectados', 'error', 10000);
+      // Alert if critical risks (using lowercase value to match backend)
+      if (response.risk_level === 'critical') {
+        showToast('Riesgos criticos detectados', 'error', 10000);
       }
-    } catch (error: any) {
-      showToast(`Error analizando riesgos: ${error.message}`, 'error');
+    } catch (error: unknown) {
+      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+      showToast(`Error analizando riesgos: ${errorMessage}`, 'error');
       setAnalysis(null);
     } finally {
       setLoading(false);
@@ -108,14 +128,7 @@ export const RiskAnalyzer: React.FC = () => {
   };
 
   const getRiskLevelColor = (level: string): string => {
-    const colors: any = {
-      low: '#10b981',
-      medium: '#f59e0b',
-      high: '#ef4444',
-      critical: '#991b1b',
-      info: '#6b7280'
-    };
-    return colors[level] || '#6b7280';
+    return RISK_LEVEL_COLORS[level] || '#6b7280';
   };
 
   const getRiskLevelLabel = (level: RiskLevel): string => {

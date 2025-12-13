@@ -13,7 +13,7 @@ from ...database.repositories import (
     SessionRepository,
 )
 from ...database.models import SimulatorEventDB, SessionDB, RiskDB
-from ...models.risk import Risk, RiskLevel, RiskDimension
+from ...models.risk import Risk, RiskLevel, RiskDimension, RiskType
 from ...models.evaluation import EvaluationReport
 from ..deps import (
     get_risk_repository,
@@ -21,15 +21,19 @@ from ..deps import (
     get_session_repository,
     get_db,
 )
-from ..schemas.common import APIResponse, PaginatedResponse, PaginationMeta
-from ..exceptions import SessionNotFoundError
+from ..schemas.common import APIResponse, PaginatedResponse, PaginationMeta, validate_uuid_format
+from ..exceptions import SessionNotFoundError, InvalidInteractionError
 
 router = APIRouter(prefix="/risks", tags=["Risks & Evaluation"])
 
 
 # Schemas para risks
 class RiskResponse(BaseModel):
-    """Response con información de un riesgo"""
+    """
+    Response con información de un riesgo.
+
+    FIX 10.3 Cortez10: Added missing fields from RiskDB ORM model.
+    """
 
     id: str
     session_id: str  # REQUIRED - Un riesgo siempre tiene sesión asociada
@@ -39,11 +43,18 @@ class RiskResponse(BaseModel):
     risk_level: str
     dimension: str
     description: str
+    # FIX 10.3 Cortez10: Added missing ORM fields
+    impact: Optional[str] = None
+    root_cause: Optional[str] = None
+    impact_assessment: Optional[str] = None
     evidence: List[str]
     trace_ids: List[str]
     recommendations: List[str]
+    pedagogical_intervention: Optional[str] = None
     resolved: bool
-    resolution_notes: Optional[str]
+    resolution_notes: Optional[str] = None
+    resolved_at: Optional[datetime] = None
+    detected_by: str = "AR-IA"
     created_at: datetime
 
     class Config:
@@ -62,16 +73,36 @@ class RiskStatistics(BaseModel):
 
 # Schemas para evaluaciones
 class DimensionEvaluation(BaseModel):
-    """Evaluación de una dimensión específica"""
-    dimension: str
+    """
+    Evaluación de una dimensión específica
+
+    FIX 10.15 Cortez10: Refactored to use proper Pydantic Field alias instead of __init__ override.
+    Both 'dimension' and 'name' are accepted, with 'dimension' as the primary field.
+    """
+    # FIX 10.15 Cortez10: Use Field with alias for proper Pydantic v2 compatibility
+    dimension: str = Field(..., alias="name")  # Primary field, accepts both 'dimension' and 'name'
     score: float
     level: str  # 'novice', 'advanced_beginner', 'competent', 'proficient', 'expert'
     evidence: List[str] = []
     feedback: str = ""
+    # FIX: Campos adicionales para compatibilidad con frontend EvaluationDimension
+    description: Optional[str] = None
+    strengths: List[str] = []
+    weaknesses: List[str] = []
+    recommendations: List[str] = []
+
+    class Config:
+        # FIX 10.15 Cortez10: Allow using both 'dimension' and 'name'
+        populate_by_name = True
 
 
 class ReasoningAnalysisResponse(BaseModel):
-    """Análisis del razonamiento del estudiante"""
+    """
+    Análisis del razonamiento del estudiante
+
+    FIX DISC #2: Añadidos campos de compatibilidad con frontend ReasoningAnalysis
+    """
+    # Campos backend originales
     phases_identified: List[str] = []
     phase_transitions: List[str] = []
     reasoning_quality: str = ""
@@ -79,20 +110,48 @@ class ReasoningAnalysisResponse(BaseModel):
     metacognitive_evidence: List[str] = []
     problem_solving_strategy: str = ""
     completeness_score: float = 0.0
+    # FIX: Campos adicionales para compatibilidad con frontend
+    cognitive_path: List[str] = []  # Alias para phases_identified
+    phases_completed: List[str] = []  # Alias para phases_identified
+    strategy_changes: int = 0
+    self_corrections: int = 0
+    ai_critiques: int = 0
+    coherence_score: float = 0.0  # Alias para reasoning_quality (normalizado a 0-1)
+    logical_fallacies: List[str] = []
+    planning_quality: float = 0.0
+    monitoring_evidence: List[str] = []  # Alias para metacognitive_evidence
+    self_explanation_quality: float = 0.0
 
 
 class GitAnalysisResponse(BaseModel):
-    """Análisis de código Git"""
+    """
+    Análisis de código Git
+
+    FIX DISC #3: Añadidos campos de compatibilidad con frontend GitAnalysis
+    """
+    # Campos backend originales
     commits_analyzed: int = 0
     code_evolution_quality: str = ""
     consistency_score: float = 0.0
     patterns_detected: List[str] = []
     ai_generated_code_percentage: float = 0.0
     copy_paste_detected: bool = False
+    # FIX: Campos adicionales para compatibilidad con frontend
+    total_commits: int = 0  # Alias para commits_analyzed
+    commit_messages_quality: float = 0.0
+    suspicious_jumps: List[str] = []  # Alias para patterns_detected
+    evolution_coherence: float = 0.0  # Alias para consistency_score
+    traces_linked: int = 0
 
 
 class EvaluationResponse(BaseModel):
-    """Response con información de una evaluación"""
+    """
+    Response con información de una evaluación.
+
+    FIX 10.6 Cortez10: Added separate recommendations_student and recommendations_teacher
+    to match ORM structure {"student": [], "teacher": []}.
+    FIX 10.9 Cortez10: Added validation for ai_dependency_score (0-1 range).
+    """
 
     id: str
     session_id: str
@@ -103,9 +162,13 @@ class EvaluationResponse(BaseModel):
     dimensions: List[DimensionEvaluation] = []  # List of dimension evaluations
     key_strengths: List[str] = []
     improvement_areas: List[str] = []
+    # FIX 10.6 Cortez10: Split recommendations to match ORM structure
+    recommendations_student: List[str] = []
+    recommendations_teacher: List[str] = []
     reasoning_analysis: Optional[ReasoningAnalysisResponse] = None  # JSON object, not string
     git_analysis: Optional[GitAnalysisResponse] = None  # JSON object, not string
-    ai_dependency_score: float = 0.0  # Score de dependencia de IA (0-1)
+    # FIX 10.9 Cortez10: Added validation to match ORM constraint
+    ai_dependency_score: float = Field(default=0.0, ge=0.0, le=1.0, description="Score de dependencia de IA (0-1)")
     ai_dependency_metrics: dict = {}  # Métricas detalladas de dependencia de IA
     created_at: datetime
 
@@ -158,6 +221,7 @@ async def get_session_risks(
         risks = [r for r in risks if r.dimension == dimension]
 
     # Convertir a schemas de respuesta
+    # FIX 10.3 Cortez10: Include all ORM fields in response
     risks_data = [
         RiskResponse(
             id=r.id,
@@ -168,11 +232,17 @@ async def get_session_risks(
             risk_level=r.risk_level,
             dimension=r.dimension,
             description=r.description,
+            impact=r.impact,
+            root_cause=r.root_cause,
+            impact_assessment=r.impact_assessment,
             evidence=r.evidence or [],
             trace_ids=r.trace_ids or [],
             recommendations=r.recommendations or [],
+            pedagogical_intervention=r.pedagogical_intervention,
             resolved=r.resolved,
             resolution_notes=r.resolution_notes,
+            resolved_at=getattr(r, 'resolved_at', None),
+            detected_by=getattr(r, 'detected_by', 'AR-IA'),
             created_at=r.created_at,
         )
         for r in risks
@@ -222,6 +292,7 @@ async def get_student_risks(
         risks = [r for r in risks if r.dimension == dimension]
 
     # Convertir a schemas de respuesta
+    # FIX 10.3 Cortez10: Include all ORM fields in response
     risks_data = [
         RiskResponse(
             id=r.id,
@@ -232,11 +303,17 @@ async def get_student_risks(
             risk_level=r.risk_level,
             dimension=r.dimension,
             description=r.description,
+            impact=r.impact,
+            root_cause=r.root_cause,
+            impact_assessment=r.impact_assessment,
             evidence=r.evidence or [],
             trace_ids=r.trace_ids or [],
             recommendations=r.recommendations or [],
+            pedagogical_intervention=r.pedagogical_intervention,
             resolved=r.resolved,
             resolution_notes=r.resolution_notes,
+            resolved_at=getattr(r, 'resolved_at', None),
+            detected_by=getattr(r, 'detected_by', 'AR-IA'),
             created_at=r.created_at,
         )
         for r in risks
@@ -343,6 +420,7 @@ async def get_critical_risks(
         critical_risks = risk_repo.get_critical_risks()
 
     # Convertir a schemas de respuesta
+    # FIX 10.3 Cortez10: Include all ORM fields in response
     risks_data = [
         RiskResponse(
             id=r.id,
@@ -353,11 +431,17 @@ async def get_critical_risks(
             risk_level=r.risk_level,
             dimension=r.dimension,
             description=r.description,
+            impact=r.impact,
+            root_cause=r.root_cause,
+            impact_assessment=r.impact_assessment,
             evidence=r.evidence or [],
             trace_ids=r.trace_ids or [],
             recommendations=r.recommendations or [],
+            pedagogical_intervention=r.pedagogical_intervention,
             resolved=r.resolved,
             resolution_notes=r.resolution_notes,
+            resolved_at=getattr(r, 'resolved_at', None),
+            detected_by=getattr(r, 'detected_by', 'AR-IA'),
             created_at=r.created_at,
         )
         for r in critical_risks
@@ -437,6 +521,11 @@ async def get_session_evaluation(
     if latest_eval.git_analysis and isinstance(latest_eval.git_analysis, dict):
         git_analysis = GitAnalysisResponse(**latest_eval.git_analysis)
 
+    # FIX 10.6 Cortez10: Extract recommendations from JSON structure
+    recommendations = latest_eval.recommendations or {}
+    recommendations_student = recommendations.get("student", []) if isinstance(recommendations, dict) else []
+    recommendations_teacher = recommendations.get("teacher", []) if isinstance(recommendations, dict) else []
+
     # Convertir a schema de respuesta
     eval_data = EvaluationResponse(
         id=latest_eval.id,
@@ -448,6 +537,8 @@ async def get_session_evaluation(
         dimensions=dimensions_list,
         key_strengths=latest_eval.key_strengths or [],
         improvement_areas=latest_eval.improvement_areas or [],
+        recommendations_student=recommendations_student,
+        recommendations_teacher=recommendations_teacher,
         reasoning_analysis=reasoning,
         git_analysis=git_analysis,
         ai_dependency_score=latest_eval.ai_dependency_score or 0.0,
@@ -507,6 +598,11 @@ async def get_student_evaluations(
         if e.git_analysis and isinstance(e.git_analysis, dict):
             git_analysis = GitAnalysisResponse(**e.git_analysis)
 
+        # FIX 10.6 Cortez10: Extract recommendations from JSON structure
+        recommendations = e.recommendations or {}
+        recs_student = recommendations.get("student", []) if isinstance(recommendations, dict) else []
+        recs_teacher = recommendations.get("teacher", []) if isinstance(recommendations, dict) else []
+
         evals_data.append(EvaluationResponse(
             id=e.id,
             session_id=e.session_id,
@@ -517,6 +613,8 @@ async def get_student_evaluations(
             dimensions=dimensions_list,
             key_strengths=e.key_strengths or [],
             improvement_areas=e.improvement_areas or [],
+            recommendations_student=recs_student,
+            recommendations_teacher=recs_teacher,
             reasoning_analysis=reasoning,
             git_analysis=git_analysis,
             ai_dependency_score=e.ai_dependency_score or 0.0,
@@ -545,17 +643,17 @@ async def analyze_session_risks(
     session_id: str,
     session_repo: SessionRepository = Depends(get_session_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db),  # FIX: Sólo para SimulatorEventDB query (pendiente crear repo)
 ) -> APIResponse[List[RiskResponse]]:
     """
     Engine de Análisis de Riesgos (AR-IA)
-    
+
     Analiza los eventos de una sesión y detecta riesgos automáticamente basándose en:
     - Eventos del simulador
     - Patrones de comportamiento
     - Decisiones tomadas
     - Omisiones críticas
-    
+
     Reglas de detección:
     1. backlog_created sin acceptance_criteria → RIESGO TÉCNICO (ALTA probabilidad, MEDIO impacto)
     2. sprint_planning_failed → RIESGO DE GOBERNANZA (MEDIA probabilidad, ALTO impacto)
@@ -563,6 +661,15 @@ async def analyze_session_risks(
     4. security_scan con vulnerabilities → RIESGO DE SEGURIDAD (ALTA probabilidad, CRÍTICO impacto)
     5. deployment sin tests → RIESGO OPERACIONAL (ALTA probabilidad, ALTO impacto)
     """
+    # FIX EP-5: Validar formato UUID de session_id antes de acceder a BD
+    try:
+        session_id = validate_uuid_format(session_id, "session_id")
+    except ValueError as e:
+        raise InvalidInteractionError(
+            str(e),
+            {"session_id": session_id, "error": "invalid_uuid_format"}
+        )
+
     # Verificar sesión
     session = session_repo.get_by_id(session_id)
     if not session:
@@ -587,13 +694,15 @@ async def analyze_session_risks(
         if event.event_type == "backlog_created":
             event_data = event.event_data or {}
             if not event_data.get("has_acceptance_criteria", False):
-                risk = RiskDB(
+                # FIX: Usar modelo Risk (Pydantic) + risk_repo.create()
+                risk = Risk(
+                    id=f"risk_{session_id[:8]}_{len(detected_risks)}",
                     session_id=session_id,
                     student_id=session.student_id,
                     activity_id=session.activity_id,
-                    risk_type="TECHNICAL_DEBT",
-                    risk_level="high",
-                    dimension="technical",
+                    risk_type=RiskType.POOR_CODE_QUALITY,  # Mapeo: TECHNICAL_DEBT → POOR_CODE_QUALITY
+                    risk_level=RiskLevel.HIGH,
+                    dimension=RiskDimension.TECHNICAL,
                     description="User stories sin criterios de aceptación claros",
                     impact="Riesgo de implementación incorrecta, retrabajo y bugs en producción",
                     evidence=[
@@ -610,20 +719,22 @@ async def analyze_session_risks(
                     detected_by="AR-IA-AUTO",
                     resolved=False,
                 )
-                db.add(risk)
-                detected_risks.append(risk)
+                db_risk = risk_repo.create(risk)
+                detected_risks.append(db_risk)
     
     # REGLA 2: Sprint planning fallido
     for event in events:
         if event.event_type == "sprint_planning_failed":
             event_data = event.event_data or {}
-            risk = RiskDB(
+            # FIX: Usar modelo Risk (Pydantic) + risk_repo.create()
+            risk = Risk(
+                id=f"risk_{session_id[:8]}_{len(detected_risks)}",
                 session_id=session_id,
                 student_id=session.student_id,
                 activity_id=session.activity_id,
-                risk_type="PROCESS",
-                risk_level="high",
-                dimension="governance",
+                risk_type=RiskType.POLICY_VIOLATION,  # Mapeo: PROCESS → POLICY_VIOLATION
+                risk_level=RiskLevel.HIGH,
+                dimension=RiskDimension.GOVERNANCE,
                 description="Sprint planning incompleto o fallido",
                 impact="Riesgo de retrasos, scope creep y falta de alineación del equipo",
                 evidence=[
@@ -639,21 +750,23 @@ async def analyze_session_risks(
                 detected_by="AR-IA-AUTO",
                 resolved=False,
             )
-            db.add(risk)
-            detected_risks.append(risk)
+            db_risk = risk_repo.create(risk)
+            detected_risks.append(db_risk)
     
     # REGLA 3: Decisión técnica sin justificación
     for event in events:
         if event.event_type == "technical_decision_made":
             event_data = event.event_data or {}
             if not event_data.get("justification"):
-                risk = RiskDB(
+                # FIX: Usar modelo Risk (Pydantic) + risk_repo.create()
+                risk = Risk(
+                    id=f"risk_{session_id[:8]}_{len(detected_risks)}",
                     session_id=session_id,
                     student_id=session.student_id,
                     activity_id=session.activity_id,
-                    risk_type="TECHNICAL_DEBT",
-                    risk_level="medium",
-                    dimension="technical",
+                    risk_type=RiskType.LACK_JUSTIFICATION,  # Mapeo exacto disponible
+                    risk_level=RiskLevel.MEDIUM,
+                    dimension=RiskDimension.TECHNICAL,
                     description="Decisión técnica sin justificación documentada",
                     impact="Dificultad para mantener y evolucionar el sistema",
                     evidence=[
@@ -670,8 +783,8 @@ async def analyze_session_risks(
                     detected_by="AR-IA-AUTO",
                     resolved=False,
                 )
-                db.add(risk)
-                detected_risks.append(risk)
+                db_risk = risk_repo.create(risk)
+                detected_risks.append(db_risk)
     
     # REGLA 4: Security scan con vulnerabilidades
     for event in events:
@@ -683,16 +796,18 @@ async def analyze_session_risks(
                 for vuln in vulnerabilities:
                     sev = vuln.get("severity", "low").lower()
                     severity_counts[sev] = severity_counts.get(sev, 0) + 1
-                
-                risk_level = "critical" if severity_counts["critical"] > 0 else "high"
 
-                risk = RiskDB(
+                risk_level = RiskLevel.CRITICAL if severity_counts["critical"] > 0 else RiskLevel.HIGH
+
+                # FIX: Usar modelo Risk (Pydantic) + risk_repo.create()
+                risk = Risk(
+                    id=f"risk_{session_id[:8]}_{len(detected_risks)}",
                     session_id=session_id,
                     student_id=session.student_id,
                     activity_id=session.activity_id,
-                    risk_type="SECURITY",
+                    risk_type=RiskType.SECURITY_VULNERABILITY,  # Mapeo exacto disponible
                     risk_level=risk_level,
-                    dimension="technical",  # Security falls under technical dimension
+                    dimension=RiskDimension.TECHNICAL,
                     description=f"Vulnerabilidades de seguridad detectadas: {len(vulnerabilities)} total",
                     impact="Riesgo de brechas de seguridad, exposición de datos y ataques",
                     evidence=[
@@ -709,21 +824,23 @@ async def analyze_session_risks(
                     detected_by="AR-IA-AUTO",
                     resolved=False,
                 )
-                db.add(risk)
-                detected_risks.append(risk)
+                db_risk = risk_repo.create(risk)
+                detected_risks.append(db_risk)
     
     # REGLA 5: Deployment sin tests
     for event in events:
         if event.event_type == "deployment_completed":
             event_data = event.event_data or {}
             if not event_data.get("tests_executed", False):
-                risk = RiskDB(
+                # FIX: Usar modelo Risk (Pydantic) + risk_repo.create()
+                risk = Risk(
+                    id=f"risk_{session_id[:8]}_{len(detected_risks)}",
                     session_id=session_id,
                     student_id=session.student_id,
                     activity_id=session.activity_id,
-                    risk_type="OPERATIONAL",
-                    risk_level="high",
-                    dimension="technical",  # Operational risks fall under technical dimension
+                    risk_type=RiskType.ARCHITECTURAL_FLAW,  # Mapeo: OPERATIONAL → ARCHITECTURAL_FLAW
+                    risk_level=RiskLevel.HIGH,
+                    dimension=RiskDimension.TECHNICAL,
                     description="Deployment a producción sin ejecutar tests",
                     impact="Alto riesgo de bugs en producción y downtime",
                     evidence=[
@@ -740,32 +857,37 @@ async def analyze_session_risks(
                     detected_by="AR-IA-AUTO",
                     resolved=False,
                 )
-                db.add(risk)
-                detected_risks.append(risk)
+                db_risk = risk_repo.create(risk)
+                detected_risks.append(db_risk)
+
+    # FIX: Eliminado db.commit() - risk_repo.create() ya hace commit internamente
     
-    # Commit todos los riesgos detectados
-    db.commit()
-    
-    # Refresh y convertir a response
+    # FIX: risk_repo.create() ya retorna objetos RiskDB refresheados, no necesita db.refresh()
+    # FIX 10.3 Cortez10: Include all ORM fields in response
     response_data = []
-    for risk in detected_risks:
-        db.refresh(risk)
+    for db_risk in detected_risks:
         response_data.append(
             RiskResponse(
-                id=risk.id,
-                session_id=risk.session_id,
-                student_id=risk.student_id,
-                activity_id=risk.activity_id,
-                risk_type=risk.risk_type,
-                risk_level=risk.risk_level,
-                dimension=risk.dimension,
-                description=risk.description,
-                evidence=risk.evidence or [],
-                trace_ids=risk.trace_ids or [],
-                recommendations=risk.recommendations or [],
-                resolved=risk.resolved,
-                resolution_notes=risk.resolution_notes,
-                created_at=risk.created_at,
+                id=db_risk.id,
+                session_id=db_risk.session_id,
+                student_id=db_risk.student_id,
+                activity_id=db_risk.activity_id,
+                risk_type=db_risk.risk_type,
+                risk_level=db_risk.risk_level,
+                dimension=db_risk.dimension,
+                description=db_risk.description,
+                impact=db_risk.impact,
+                root_cause=db_risk.root_cause,
+                impact_assessment=db_risk.impact_assessment,
+                evidence=db_risk.evidence or [],
+                trace_ids=db_risk.trace_ids or [],
+                recommendations=db_risk.recommendations or [],
+                pedagogical_intervention=db_risk.pedagogical_intervention,
+                resolved=db_risk.resolved,
+                resolution_notes=db_risk.resolution_notes,
+                resolved_at=getattr(db_risk, 'resolved_at', None),
+                detected_by=getattr(db_risk, 'detected_by', 'AR-IA'),
+                created_at=db_risk.created_at,
             )
         )
     

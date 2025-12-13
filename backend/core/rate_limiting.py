@@ -1,6 +1,7 @@
 """
 Rate Limiting con slowapi para protección de API
 """
+import os
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -9,11 +10,38 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+def _get_redis_storage_uri() -> str:
+    """
+    Obtiene la URI de Redis desde variables de entorno.
+
+    Prioridad:
+    1. REDIS_URL (URL completa)
+    2. Construir desde REDIS_HOST, REDIS_PORT, REDIS_PASSWORD
+    3. Fallback a localhost (solo desarrollo)
+    """
+    # Opción 1: URL completa
+    redis_url = os.getenv("REDIS_URL")
+    if redis_url:
+        return redis_url
+
+    # Opción 2: Construir desde componentes
+    redis_host = os.getenv("REDIS_HOST", "localhost")
+    redis_port = os.getenv("REDIS_PORT", "6379")
+    redis_password = os.getenv("REDIS_PASSWORD")
+
+    if redis_password:
+        return f"redis://:{redis_password}@{redis_host}:{redis_port}/0"
+
+    # Fallback para desarrollo local
+    return f"redis://{redis_host}:{redis_port}/0"
+
+
 # Configuración del limiter
 limiter = Limiter(
     key_func=get_remote_address,
     default_limits=["200/hour", "60/minute"],
-    storage_uri="redis://localhost:6379",
+    storage_uri=_get_redis_storage_uri(),
     strategy="fixed-window"
 )
 
@@ -64,7 +92,7 @@ def create_user_limiter():
     return Limiter(
         key_func=get_user_identifier,
         default_limits=["500/hour"],
-        storage_uri="redis://localhost:6379",
+        storage_uri=_get_redis_storage_uri(),
         strategy="fixed-window"
     )
 

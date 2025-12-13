@@ -6,15 +6,16 @@ import logging
 from typing import List
 from uuid import uuid4
 from fastapi import APIRouter, Depends, status
-from datetime import datetime
 from sqlalchemy.orm import Session
+
+from backend.core.constants import utc_now
 from sqlalchemy.exc import OperationalError, IntegrityError
 from pydantic import ValidationError
 
 from ...core import AIGateway
 from ...database.repositories import SessionRepository, TraceRepository
 from ...database.transaction import transaction
-from ..deps import get_ai_gateway, get_session_repository, get_trace_repository, get_db
+from ..deps import get_ai_gateway, get_session_repository, get_trace_repository, get_db, get_current_user
 from ..schemas.interaction import (
     InteractionRequest,
     InteractionResponse,
@@ -53,6 +54,7 @@ async def process_interaction(
     request: InteractionRequest,
     db: Session = Depends(get_db),
     gateway: AIGateway = Depends(get_ai_gateway),
+    current_user: dict = Depends(get_current_user),
 ) -> APIResponse[InteractionResponse]:
     """
     Procesa una interacción del estudiante con el sistema AI-Native.
@@ -187,8 +189,8 @@ async def process_interaction(
             )
 
         # 3. Obtener la traza más reciente (corresponde a esta interacción)
-        traces = trace_repo.get_by_session(request.session_id)
-        latest_trace = traces[-1] if traces else None
+        # FIX N+1 #1: Usar get_latest_by_session() en lugar de cargar TODAS las trazas
+        latest_trace = trace_repo.get_latest_by_session(request.session_id)
 
         # 4. Determinar si la interacción fue bloqueada
         blocked = result.get("blocked", False)
@@ -212,7 +214,9 @@ async def process_interaction(
             block_reason=block_reason,
             trace_id=latest_trace.id if latest_trace else "",
             risks_detected=risks_detected,
-            timestamp=datetime.utcnow(),
+            timestamp=utc_now(),
+            # FIX FLUJO1-1: Incluir tokens_used del resultado del LLM
+            tokens_used=result.get("tokens_used"),
         )
 
     # Transaction committed successfully - return response

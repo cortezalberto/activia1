@@ -14,7 +14,6 @@ import sys
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from .. import __version__, __author__
@@ -236,13 +235,15 @@ app = FastAPI(
 # CORS - Permitir acceso desde frontends (configurado desde variables de entorno)
 from .config import CORS_ALLOWED_ORIGINS
 
+# FIX 1.4 Cortez3: Restrict CORS methods and headers (security hardening)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ALLOWED_ORIGINS,  # ✅ Parametrizado desde .env (ALLOWED_ORIGINS)
+    allow_origins=CORS_ALLOWED_ORIGINS,  # Parametrizado desde .env (ALLOWED_ORIGINS)
     allow_credentials=True,
-    allow_methods=["*"],  # GET, POST, PUT, DELETE, PATCH, etc.
-    allow_headers=["*"],  # Authorization, Content-Type, etc.
-    expose_headers=["X-Process-Time"],  # Headers personalizados
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],  # FIX 1.4: Explicit methods
+    allow_headers=["Content-Type", "Authorization", "X-Request-ID", "Accept", "Accept-Language"],  # FIX 1.4: Explicit headers
+    expose_headers=["X-Process-Time", "X-Request-ID", "X-Total-Count"],  # Headers exposed to client
+    max_age=3600,  # FIX 1.4: Cache preflight for 1 hour
 )
 
 logger.info(f"CORS middleware configured with {len(CORS_ALLOWED_ORIGINS)} allowed origins")

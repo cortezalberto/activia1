@@ -6,8 +6,9 @@ Sprint 3 - HU-EST-006
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import Optional
-from datetime import datetime
 from collections import defaultdict
+
+from backend.core.constants import utc_now
 
 from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository
 from ..schemas.common import APIResponse
@@ -150,7 +151,7 @@ async def get_cognitive_path(
     total_duration = (
         (db_session.end_time - db_session.start_time).total_seconds() / 60.0
         if db_session.end_time
-        else (datetime.utcnow() - db_session.start_time).total_seconds() / 60.0
+        else (utc_now() - db_session.start_time).total_seconds() / 60.0
     )
 
     all_ai_involvements = [t.ai_involvement or 0.0 for t in traces]
@@ -281,7 +282,7 @@ async def get_cognitive_path_summary(
     total_duration = (
         (db_session.end_time - db_session.start_time).total_seconds() / 60.0
         if db_session.end_time
-        else (datetime.utcnow() - db_session.start_time).total_seconds() / 60.0
+        else (utc_now() - db_session.start_time).total_seconds() / 60.0
     )
 
     risks_by_level = defaultdict(int)

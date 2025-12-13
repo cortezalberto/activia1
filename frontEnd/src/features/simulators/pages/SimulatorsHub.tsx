@@ -1,10 +1,12 @@
 /**
  * Hub de Simuladores Profesionales - 6 roles
+ * FIX 2.5 Cortez3: Added useCallback for handlers
  */
-import React, { useState } from 'react';
-import { SimulatorRole } from '@/types/api.types';
+import React, { useState, useCallback, useMemo } from 'react';
+import { SimulatorRole, SimulatorInteractionResponse } from '@/types/api.types';
 import { httpClient } from '@/core/http/HttpClient';
 import { useToast } from '@/shared/components/Toast/Toast';
+import { extractErrorMessage } from '@/core/utils/error';  // FIX 2.4 Cortez3
 import './SimulatorsHub.css';
 
 interface SimulatorConfig {
@@ -18,7 +20,7 @@ interface SimulatorConfig {
 
 const SIMULATORS: SimulatorConfig[] = [
   {
-    role: 'po' as SimulatorRole,
+    role: SimulatorRole.PRODUCT_OWNER,
     name: 'Product Owner',
     icon: '🎯',
     description: 'Evalúa propuestas técnicas desde perspectiva de negocio y prioriza backlog',
@@ -31,7 +33,7 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: 'sm' as SimulatorRole,
+    role: SimulatorRole.SCRUM_MASTER,
     name: 'Scrum Master',
     icon: '🔄',
     description: 'Facilita ceremonias ágiles y elimina impedimentos del equipo',
@@ -44,7 +46,7 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: 'cx' as SimulatorRole,
+    role: SimulatorRole.CX_DESIGNER,
     name: 'CX Designer',
     icon: '🎨',
     description: 'Evalúa diseño desde perspectiva de experiencia de usuario',
@@ -57,7 +59,7 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: 'devops' as SimulatorRole,
+    role: SimulatorRole.DEVOPS_ENGINEER,
     name: 'DevOps Engineer',
     icon: '⚙️',
     description: 'Evalúa decisiones de infraestructura y estrategias de deployment',
@@ -70,7 +72,7 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: 'security' as SimulatorRole,
+    role: SimulatorRole.SECURITY_ENGINEER,
     name: 'Security Engineer',
     icon: '🔒',
     description: 'Detecta vulnerabilidades de seguridad (OWASP Top 10)',
@@ -83,7 +85,7 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: 'architect' as SimulatorRole,
+    role: SimulatorRole.SOFTWARE_ARCHITECT,
     name: 'Software Architect',
     icon: '🏗️',
     description: 'Evalúa decisiones arquitectónicas y detecta anti-patterns',
@@ -108,11 +110,12 @@ export const SimulatorsHub: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
 
-  const handleSelectSimulator = (simulator: SimulatorConfig) => {
+  // FIX 2.5 Cortez3: Wrap handler in useCallback to prevent unnecessary re-renders
+  const handleSelectSimulator = useCallback((simulator: SimulatorConfig) => {
     setSelectedSimulator(simulator);
     setConversation([]);
     setPrompt('');
-    
+
     // Welcome message
     setConversation([{
       role: 'simulator',
@@ -125,9 +128,18 @@ ${simulator.evaluationCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}
 
 ¿Qué propuesta o decisión quieres discutir conmigo?`
     }]);
-  };
+  }, []);
 
-  const handleSend = async () => {
+  // FIX 2.8 Cortez3: Memoize conversation context to prevent object recreation on each render
+  const conversationContext = useMemo(() => ({
+    previous_messages: conversation.map(m => ({
+      role: m.role,
+      content: m.content
+    }))
+  }), [conversation]);
+
+  // FIX 2.5 Cortez3: Wrap async handler in useCallback with proper dependencies
+  const handleSend = useCallback(async () => {
     if (!prompt.trim() || !selectedSimulator || loading) return;
 
     const userMessage = {
@@ -136,44 +148,45 @@ ${simulator.evaluationCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n')}
     };
 
     setConversation(prev => [...prev, userMessage]);
+    const currentPrompt = prompt;  // Capture current prompt before clearing
     setPrompt('');
     setLoading(true);
 
     try {
       const response = await httpClient.post('/simulators/interact', {
         role: selectedSimulator.role,
-        prompt: prompt,
-        context: {
-          previous_messages: conversation.map(m => ({
-            role: m.role,
-            content: m.content
-          }))
-        }
+        prompt: currentPrompt,
+        context: conversationContext
       });
 
+      const typedResponse = response as SimulatorInteractionResponse;
       const simulatorMessage = {
         role: 'simulator' as const,
-        content: (response as any).response,
-        evaluation: (response as any).evaluation
+        content: typedResponse.response,
+        evaluation: typedResponse.evaluation
       };
 
       setConversation(prev => [...prev, simulatorMessage]);
 
       // Show evaluation toast if available
-      if ((response as any).evaluation) {
+      if (typedResponse.evaluation) {
         showToast(
-          `Evaluación: ${(response as any).evaluation.score}/100`,
-          (response as any).evaluation.score >= 70 ? 'success' : 'warning'
+          `Evaluación: ${typedResponse.evaluation.score}/100`,
+          typedResponse.evaluation.score >= 70 ? 'success' : 'warning'
         );
       }
 
-    } catch (error: any) {
-      showToast(`Error: ${error.message}`, 'error');
-      console.error('Simulator error:', error);
+    } catch (error: unknown) {
+      // FIX 2.4 Cortez3: Use centralized error extraction utility
+      const errorMessage = extractErrorMessage(error);
+      showToast(`Error: ${errorMessage}`, 'error');
+      if (import.meta.env.DEV) {
+        console.error('Simulator error:', error);
+      }
     } finally {
       setLoading(false);
     }
-  };
+  }, [prompt, selectedSimulator, loading, conversationContext, showToast]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {

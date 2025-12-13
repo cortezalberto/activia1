@@ -9,7 +9,7 @@ import os
 
 from ..schemas.common import APIResponse
 
-router = APIRouter(prefix="/git", tags=["Git Analytics"])
+router = APIRouter(prefix="/git-analytics", tags=["Git Analytics"])
 
 
 @router.get(

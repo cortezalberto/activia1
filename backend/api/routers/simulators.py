@@ -411,7 +411,7 @@ async def start_interview(
         llm_provider = LLMProviderFactory.create_from_env()
         simulator = SimuladorProfesionalAgent(llm_provider=llm_provider)
 
-        first_question = simulator.generar_pregunta_entrevista(
+        first_question = await simulator.generar_pregunta_entrevista(
             tipo_entrevista=request.interview_type,
             dificultad=request.difficulty_level,
             contexto=f"Estudiante: {request.student_id}, Actividad: {request.activity_id}",
@@ -499,7 +499,7 @@ async def submit_interview_response(
 
         last_question = interview.questions_asked[-1] if interview.questions_asked else {}
 
-        evaluation = simulator.evaluar_respuesta_entrevista(
+        evaluation = await simulator.evaluar_respuesta_entrevista(
             pregunta=last_question.get("question", ""),
             respuesta=request.response,
             tipo_entrevista=interview.interview_type,
@@ -515,7 +515,7 @@ async def submit_interview_response(
 
         # Generate next question if interview not complete
         if len(interview.questions_asked) < 5:  # Max 5 questions per interview
-            next_question = simulator.generar_pregunta_entrevista(
+            next_question = await simulator.generar_pregunta_entrevista(
                 tipo_entrevista=interview.interview_type,
                 dificultad=interview.difficulty_level,
                 contexto=f"Preguntas previas: {len(interview.questions_asked)}",
@@ -591,7 +591,7 @@ async def complete_interview(
         llm_provider = LLMProviderFactory.create_from_env()
         simulator = SimuladorProfesionalAgent(llm_provider=llm_provider)
 
-        final_evaluation = simulator.generar_evaluacion_entrevista(
+        final_evaluation = await simulator.generar_evaluacion_entrevista(
             preguntas=interview.questions_asked,
             respuestas=interview.responses,
             tipo_entrevista=interview.interview_type,
@@ -736,7 +736,7 @@ async def start_incident(
         simulator = SimuladorProfesionalAgent(llm_provider=llm_provider)
 
         # Generate incident scenario
-        incident_scenario = simulator.generar_incidente(
+        incident_scenario = await simulator.generar_incidente(
             tipo_incidente=request.incident_type,
             severidad=request.severity,
         )
@@ -897,7 +897,7 @@ async def resolve_incident(
         llm_provider = LLMProviderFactory.create_from_env()
         simulator = SimuladorProfesionalAgent(llm_provider=llm_provider)
 
-        evaluation = simulator.evaluar_resolucion_incidente(
+        evaluation = await simulator.evaluar_resolucion_incidente(
             proceso_diagnostico=incident.diagnosis_process,
             solucion=request.solution_proposed,
             causa_raiz=request.root_cause_identified,

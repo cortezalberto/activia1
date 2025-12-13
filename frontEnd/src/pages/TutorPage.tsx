@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api.legacy';
+import { useToast } from '../shared/components/Toast/Toast';
+import { sessionsService, interactionsService, tracesService, risksService } from '../services/api';
 import { ChatMessage, Session, TraceabilityN4, RiskAnalysis5D } from '../types';
 import ReactMarkdown from 'react-markdown';
 import CreateSessionModal from '../components/CreateSessionModal';
@@ -24,6 +25,7 @@ import {
 
 export default function TutorPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -57,7 +59,7 @@ export default function TutorPage() {
   const initializeSession = async () => {
     setIsCreatingSession(true);
     try {
-      const newSession = await api.createSession({
+      const newSession = await sessionsService.create({
         student_id: user?.id || 'guest',
         activity_id: 'general_learning',
         mode: 'TUTOR'
@@ -87,7 +89,10 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
         timestamp: new Date()
       }]);
     } catch (error) {
-      console.error('Error creating session:', error);
+      if (import.meta.env.DEV) {
+        console.error('Error creating session:', error);
+      }
+      showToast('Error al crear la sesión. Intenta de nuevo.', 'error');
     } finally {
       setIsCreatingSession(false);
     }
@@ -115,7 +120,7 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
         content: msg.content
       }));
 
-      const interactionResult = await api.processInteraction({
+      const interactionResult = await interactionsService.process({
         session_id: session.id,
         prompt: userMessage.content,
         context: {
@@ -143,13 +148,14 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
       };
 
       setMessages(prev => [...prev, aiMessage]);
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { message?: string } }; message?: string };
       const errorMessage: ChatMessage = {
         id: 'error-' + Date.now(),
         role: 'assistant',
         content: `Lo siento, ocurrió un error al procesar tu mensaje. Por favor, intenta de nuevo.
 
-*Error: ${error.response?.data?.message || error.message}*`,
+*Error: ${err.response?.data?.message || err.message || 'Error desconocido'}*`,
         timestamp: new Date()
       };
       setMessages(prev => [...prev, errorMessage]);
@@ -174,19 +180,22 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
 
   const handleAnalyzeTraceability = async () => {
     if (!lastTraceId) {
-      alert('No hay trace_id disponible. Envía un mensaje primero.');
+      showToast('No hay trace_id disponible. Envía un mensaje primero.', 'warning');
       return;
     }
 
     setIsLoadingTraceability(true);
     try {
-      const data = await api.getTraceabilityN4(lastTraceId);
+      const data = await tracesService.getN4(lastTraceId);
       setTraceabilityData(data);
       setShowTraceability(true);
-    } catch (error: any) {
-      console.error('Error fetching traceability:', error);
-      const errorMsg = error.response?.data?.message || error.message || 'Error desconocido';
-      alert(`Error al obtener trazabilidad: ${errorMsg}\n\nAsegúrate de que el backend esté corriendo en http://localhost:8000`);
+    } catch (error: unknown) {
+      if (import.meta.env.DEV) {
+        console.error('Error fetching traceability:', error);
+      }
+      const err = error as { response?: { data?: { message?: string } }; message?: string };
+      const errorMsg = err.response?.data?.message || err.message || 'Error desconocido';
+      showToast(`Error al obtener trazabilidad: ${errorMsg}`, 'error');
     } finally {
       setIsLoadingTraceability(false);
     }
@@ -194,35 +203,32 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
 
   const handleAnalyzeRisks = async () => {
     if (!session) {
-      alert('No hay sesión activa. Inicia una conversación primero.');
+      showToast('No hay sesión activa. Inicia una conversación primero.', 'warning');
       return;
     }
 
     setIsLoadingRisks(true);
     try {
-      const data = await api.analyzeRisks5D(session.id);
+      const data = await risksService.analyze5D(session.id);
       setRiskAnalysisData(data);
       setShowRiskAnalysis(true);
-    } catch (error: any) {
-      console.error('Error analyzing risks:', error);
-      const errorMsg = error.response?.data?.message || error.message || 'Error desconocido';
-      
-      if (error.code === 'ECONNABORTED') {
-        alert('El análisis está tomando demasiado tiempo. Asegúrate de que Ollama esté corriendo y responda correctamente.');
-      } else if (error.message === 'Network Error') {
-        alert('Error de conexión. Verifica que:\n1. El backend esté corriendo (http://localhost:8000)\n2. Ollama esté activo (http://localhost:11434)\n3. Tengas interacciones en la sesión actual');
+    } catch (error: unknown) {
+      if (import.meta.env.DEV) {
+        console.error('Error analyzing risks:', error);
+      }
+      const err = error as { response?: { data?: { message?: string } }; message?: string; code?: string };
+      const errorMsg = err.response?.data?.message || err.message || 'Error desconocido';
+
+      if (err.code === 'ECONNABORTED') {
+        showToast('El análisis está tomando demasiado tiempo. Verifica que Ollama esté corriendo.', 'error', 8000);
+      } else if (err.message === 'Network Error') {
+        showToast('Error de conexión. Verifica que el backend y Ollama estén activos.', 'error', 8000);
       } else {
-        alert(`Error al analizar riesgos: ${errorMsg}`);
+        showToast(`Error al analizar riesgos: ${errorMsg}`, 'error');
       }
     } finally {
       setIsLoadingRisks(false);
     }
-  };
-
-  const startNewSession = () => {
-    setMessages([]);
-    setSession(null);
-    initializeSession();
   };
 
   return (

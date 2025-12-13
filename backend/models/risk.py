@@ -34,6 +34,7 @@ class RiskType(str, Enum):
     # Riesgos de Gobernanza (RG)
     POLICY_VIOLATION = "policy_violation"  # Violación de políticas
     UNAUTHORIZED_USE = "unauthorized_use"  # Uso no autorizado
+    AUTOMATION_SUSPECTED = "automation_suspected"  # Uso automatizado sospechoso
 
 
 class RiskLevel(str, Enum):
@@ -61,10 +62,14 @@ class Risk(BaseModel):
     FIXED (2025-11-21): session_id es ahora REQUIRED.
     Un riesgo sin sesión carece de contexto válido (no se puede determinar
     el momento en que ocurrió, las trazas relacionadas, ni el flujo cognitivo).
+
+    FIX 3.1 Cortez8: Cambiado timestamp a created_at para consistencia con ORM.
+    Se mantiene alias 'timestamp' para backwards compatibility.
     """
     id: str = Field(description="ID único del riesgo")
     session_id: str = Field(description="ID de la sesión (REQUERIDO para contexto)")
-    timestamp: datetime = Field(default_factory=datetime.now)
+    # FIX 3.1 Cortez8: Renombrado a created_at para consistencia con ORM
+    created_at: datetime = Field(default_factory=datetime.now, alias="timestamp", description="Timestamp de creación")
     student_id: str = Field(description="ID del estudiante")
     activity_id: str = Field(description="ID de la actividad")
 
@@ -98,13 +103,18 @@ class Risk(BaseModel):
     detected_by: str = Field(default="AR-IA", description="Agente que detectó el riesgo")
 
     class Config:
+        # FIX 3.1 Cortez8: Permitir usar alias 'timestamp' para backwards compatibility
+        populate_by_name = True
         json_schema_extra = {
             "example": {
                 "id": "risk_001",
+                "session_id": "550e8400-e29b-41d4-a716-446655440000",
                 "student_id": "student_123",
                 "activity_id": "prog2_tp1",
+                "created_at": "2025-11-18T10:30:00Z",
                 "risk_type": "cognitive_delegation",
                 "risk_level": "high",
+                "dimension": "cognitive",
                 "description": "El estudiante solicitó código completo sin descomposición",
                 "evidence": ["Prompt: 'Dame todo el código completo'"],
                 "recommendations": [
@@ -117,10 +127,13 @@ class Risk(BaseModel):
 
 class RiskReport(BaseModel):
     """
-    Reporte agregado de riesgos para un estudiante/actividad
+    Reporte agregado de riesgos para un estudiante/actividad.
+
+    FIX 3.1 Cortez8: Cambiado timestamp a created_at para consistencia con ORM.
     """
     id: str = Field(description="ID del reporte")
-    timestamp: datetime = Field(default_factory=datetime.now)
+    # FIX 3.1 Cortez8: Renombrado a created_at
+    created_at: datetime = Field(default_factory=datetime.now, alias="timestamp", description="Timestamp de creación")
     student_id: str = Field(description="ID del estudiante")
     activity_id: Optional[str] = Field(None, description="ID de actividad (opcional)")
 

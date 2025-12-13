@@ -18,6 +18,8 @@ from datetime import datetime
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+
+from backend.core.constants import utc_now
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -346,7 +348,7 @@ async def export_research_data(
 
         # Build response
         metadata = ExportMetadata(
-            export_timestamp=datetime.utcnow(),
+            export_timestamp=utc_now(),
             export_format=request.format,
             total_records=total_records,
             data_types=list(anonymized_data.keys()),
@@ -566,7 +568,7 @@ async def export_session_data(
             "export_info": {
                 "export_type": "session",
                 "session_id": session_id,
-                "exported_at": datetime.utcnow().isoformat(),
+                "exported_at": utc_now().isoformat(),
                 "format": format,
             },
             **data,
@@ -659,7 +661,7 @@ async def export_activity_data(
                 "activity_id": activity_id,
                 "activity_title": activity_info.get("title"),
                 "total_sessions": len(sessions),
-                "exported_at": datetime.utcnow().isoformat(),
+                "exported_at": utc_now().isoformat(),
                 "format": format,
             },
             "activity": activity_info,

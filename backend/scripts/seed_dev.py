@@ -24,6 +24,8 @@ from pathlib import Path
 backend_path = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(backend_path))
 
+from backend.core.constants import utc_now
+
 from backend.database.models import (
     SessionDB,
     SimulatorEventDB,
@@ -47,7 +49,7 @@ def seed_development_data():
     
     try:
         # Timestamps
-        now = datetime.utcnow()
+        now = utc_now()
         session_start = now - timedelta(hours=2)
         session_end = now - timedelta(hours=1)
         
