@@ -20,6 +20,7 @@ from ..deps import (
     get_evaluation_repository,
     get_session_repository,
     get_db,
+    get_current_user,  # FIX Cortez20: Add for auth
 )
 from ..schemas.common import APIResponse, PaginatedResponse, PaginationMeta, validate_uuid_format
 from ..exceptions import SessionNotFoundError, InvalidInteractionError
@@ -188,6 +189,7 @@ async def get_session_risks(
     dimension: Optional[str] = Query(None, description="Filtrar por dimensión de riesgo"),
     session_repo: SessionRepository = Depends(get_session_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> APIResponse[List[RiskResponse]]:
     """
     Obtiene riesgos de una sesión con filtros opcionales.
@@ -266,6 +268,7 @@ async def get_student_risks(
     resolved: Optional[bool] = Query(None),
     dimension: Optional[str] = Query(None),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> APIResponse[List[RiskResponse]]:
     """
     Obtiene riesgos de un estudiante.
@@ -469,6 +472,7 @@ async def get_session_evaluation(
     session_id: str,
     session_repo: SessionRepository = Depends(get_session_repository),
     eval_repo: EvaluationRepository = Depends(get_evaluation_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> APIResponse[EvaluationResponse]:
     """
     Obtiene la evaluación de proceso de una sesión.

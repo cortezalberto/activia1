@@ -117,7 +117,8 @@ const TraceabilityViewer: React.FC<TraceabilityViewerProps> = ({ data }) => {
                     </span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">{config.description}</p>
-                  {node.metadata.processing_time_ms > 0 && (
+                  {/* FIX Cortez16: Handle optional processing_time_ms */}
+                  {(node.metadata.processing_time_ms ?? 0) > 0 && (
                     <div className="flex items-center gap-2 mt-2 text-xs text-gray-500">
                       <Zap className="w-3 h-3" />
                       {node.metadata.processing_time_ms}ms
@@ -163,7 +164,8 @@ const TraceNodeCard: React.FC<{ node: TraceabilityNode; isLast: boolean }> = ({ 
             </div>
           </div>
           <div className="flex items-center gap-4">
-            {node.metadata.processing_time_ms > 0 && (
+            {/* FIX Cortez16: Handle optional processing_time_ms */}
+            {(node.metadata.processing_time_ms ?? 0) > 0 && (
               <div className="text-sm text-gray-400">
                 <Cpu className="w-4 h-4 inline mr-1" />
                 {node.metadata.processing_time_ms}ms

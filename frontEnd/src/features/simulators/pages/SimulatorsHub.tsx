@@ -18,6 +18,7 @@ interface SimulatorConfig {
   evaluationCriteria: string[];
 }
 
+// FIX DEFECTO 3.1 Cortez14: Updated to use correct SimulatorRole enum values from backend
 const SIMULATORS: SimulatorConfig[] = [
   {
     role: SimulatorRole.PRODUCT_OWNER,
@@ -46,23 +47,23 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: SimulatorRole.CX_DESIGNER,
-    name: 'CX Designer',
-    icon: '🎨',
-    description: 'Evalúa diseño desde perspectiva de experiencia de usuario',
+    role: SimulatorRole.CLIENT,  // FIX: CX_DESIGNER -> CLIENT (valid backend enum)
+    name: 'Client',
+    icon: '👤',
+    description: 'Simula interacciones con un cliente exigente que evalúa tu propuesta',
     color: '#f59e0b',
     evaluationCriteria: [
-      'Usabilidad (Nielsen heuristics)',
-      'Accesibilidad (WCAG 2.1)',
-      'Performance percibida',
-      'Arquitectura de información'
+      'Comunicación clara y efectiva',
+      'Comprensión de requerimientos',
+      'Gestión de expectativas',
+      'Propuestas de valor'
     ]
   },
   {
-    role: SimulatorRole.DEVOPS_ENGINEER,
-    name: 'DevOps Engineer',
+    role: SimulatorRole.DEVSECOPS,  // FIX: DEVOPS_ENGINEER -> DEVSECOPS (valid backend enum)
+    name: 'DevSecOps Engineer',
     icon: '⚙️',
-    description: 'Evalúa decisiones de infraestructura y estrategias de deployment',
+    description: 'Evalúa decisiones de infraestructura, seguridad y estrategias de deployment',
     color: '#8b5cf6',
     evaluationCriteria: [
       'Escalabilidad (horizontal/vertical)',
@@ -72,8 +73,8 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: SimulatorRole.SECURITY_ENGINEER,
-    name: 'Security Engineer',
+    role: SimulatorRole.SECURITY_AUDITOR,  // FIX: SECURITY_ENGINEER -> SECURITY_AUDITOR (valid backend enum)
+    name: 'Security Auditor',
     icon: '🔒',
     description: 'Detecta vulnerabilidades de seguridad (OWASP Top 10)',
     color: '#ef4444',
@@ -85,8 +86,8 @@ const SIMULATORS: SimulatorConfig[] = [
     ]
   },
   {
-    role: SimulatorRole.SOFTWARE_ARCHITECT,
-    name: 'Software Architect',
+    role: SimulatorRole.TECH_LEAD,  // FIX: SOFTWARE_ARCHITECT -> TECH_LEAD (valid backend enum)
+    name: 'Tech Lead',
     icon: '🏗️',
     description: 'Evalúa decisiones arquitectónicas y detecta anti-patterns',
     color: '#06b6d4',

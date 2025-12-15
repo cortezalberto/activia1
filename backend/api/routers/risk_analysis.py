@@ -1,10 +1,13 @@
 """
 Router para análisis de riesgos 5D
+
+FIX Cortez21 DEFECTO 2.3: Added typed response schema
 """
 import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Dict, Any
+from pydantic import BaseModel
 
 from ...llm.factory import LLMProviderFactory
 from ...database.repositories import SessionRepository, TraceRepository
@@ -15,6 +18,32 @@ from fastapi import Depends
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/risk-analysis", tags=["Risk Analysis 5D"])
+
+
+# FIX Cortez21 DEFECTO 2.3: Define typed response schemas
+class RiskDimensionScoreSchema(BaseModel):
+    score: int
+    level: str  # low, medium, high, critical
+    indicators: List[str]
+
+
+class TopRiskItem(BaseModel):
+    dimension: str
+    description: str
+    severity: str
+    mitigation: str
+
+
+class RiskAnalysis5DResponse(BaseModel):
+    session_id: str
+    overall_score: int
+    risk_level: str
+    dimensions: Dict[str, RiskDimensionScoreSchema]
+    top_risks: List[TopRiskItem]
+    recommendations: List[str]
+
+    class Config:
+        from_attributes = True
 
 
 class RiskDimensionScore:
@@ -44,7 +73,7 @@ class RiskAnalysis5D:
 
 @router.get(
     "/{session_id}",
-    response_model=APIResponse,
+    response_model=APIResponse[RiskAnalysis5DResponse],  # FIX Cortez21: Typed response_model
     summary="Análisis de Riesgos 5D",
     description="Analiza riesgos en 5 dimensiones usando Ollama: cognitiva, ética, epistémica, técnica, gobernanza"
 )

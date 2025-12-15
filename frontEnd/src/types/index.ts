@@ -3,7 +3,22 @@
  *
  * FIX 4.1: Consolidated types to avoid duplication between index.ts and api.types.ts
  * This file re-exports from api.types.ts (canonical source) and adds unique types.
+ *
+ * FIX Cortez16: Import types for local use in type aliases
  */
+
+// ============================================================================
+// IMPORTS FOR LOCAL USE (needed for type aliases below)
+// FIX Cortez16: Types must be imported to use locally, not just re-exported
+// ============================================================================
+import type {
+  SessionResponse,
+  SessionCreate,
+  InteractionRequest,
+  ActivityResponse,
+  PolicyConfig,
+  RiskDimensionScore,
+} from './api.types';
 
 // ============================================================================
 // RE-EXPORTS FROM api.types.ts (Canonical Source)
@@ -184,12 +199,13 @@ export type SimulatorType =
   | 'tech_lead'
   | 'demanding_client';
 
+// FIX Cortez16: Added 'deprecated' to match SimulatorStatus from service
 export interface Simulator {
   type: SimulatorType;
   name: string;
   description: string;
   competencies: string[];
-  status: 'active' | 'development';
+  status: 'active' | 'development' | 'deprecated';
   icon?: string;
 }
 
@@ -285,8 +301,10 @@ export interface TraceabilityNode {
   timestamp: string;
   data: Record<string, unknown>;
   metadata: {
-    processing_time_ms: number;
-    transformations: string[];
+    processing_time_ms?: number;  // FIX Cortez16: Make optional
+    tokens_used?: number;
+    model?: string;
+    transformations?: string[];   // FIX Cortez16: Make optional
   };
 }
 
@@ -310,7 +328,8 @@ export interface RiskItem {
   dimension: string;
   description: string;
   severity: string;
-  recommendation: string;
+  recommendation?: string;
+  mitigation?: string;  // FIX Cortez16: Add mitigation field used in RiskAnalysisViewer
 }
 
 // ===== User Stats Types =====

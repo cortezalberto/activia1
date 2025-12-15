@@ -387,15 +387,18 @@ class AIGateway:
                 session_id, prompt, strategy, classification
             )
         elif current_mode == AgentMode.SIMULATOR:
-            response = self._process_simulator_mode(
+            # FIX Cortez22 DEFECTO 1.1: Add await for async method
+            response = await self._process_simulator_mode(
                 session_id, prompt, strategy, classification
             )
         elif current_mode == AgentMode.EVALUATOR:
-            response = self._process_evaluator_mode(
+            # FIX Cortez22 DEFECTO 1.1: Add await for async method
+            response = await self._process_evaluator_mode(
                 session_id, prompt, strategy, classification
             )
         else:
-            response = {"message": "Modo no implementado", "metadata": {}}
+            # FIX Cortez22 DEFECTO 1.8: Use "response" not "message"
+            response = {"response": "Modo no implementado", "metadata": {}}
 
         # Registrar respuesta en trazas
         response_trace = self._create_trace(
@@ -683,7 +686,8 @@ Para poder ayudarte mejor, necesito que seas más específico:
 Por favor, reformulá tu pregunta con más detalles.
 """
 
-    def _process_simulator_mode(
+    # FIX Cortez22 DEFECTO 1.1: Make async for future LLM integration
+    async def _process_simulator_mode(
         self,
         session_id: str,
         prompt: str,
@@ -692,13 +696,15 @@ Por favor, reformulá tu pregunta con más detalles.
     ) -> Dict[str, Any]:
         """Procesa interacción en modo S-IA-X (Simulador)"""
         # Placeholder para simuladores
+        # FIX Cortez22 DEFECTO 1.8: Use "response" not "message"
         return {
-            "message": "[Modo Simulador - En desarrollo]",
+            "response": "[Modo Simulador - En desarrollo]",
             "mode": "simulator",
             "metadata": {}
         }
 
-    def _process_evaluator_mode(
+    # FIX Cortez22 DEFECTO 1.1: Make async for future LLM integration
+    async def _process_evaluator_mode(
         self,
         session_id: str,
         prompt: str,
@@ -707,8 +713,9 @@ Por favor, reformulá tu pregunta con más detalles.
     ) -> Dict[str, Any]:
         """Procesa interacción en modo E-IA-Proc (Evaluador)"""
         # Placeholder para evaluador
+        # FIX Cortez22 DEFECTO 1.8: Use "response" not "message"
         return {
-            "message": "[Modo Evaluador - En desarrollo]",
+            "response": "[Modo Evaluador - En desarrollo]",
             "mode": "evaluator",
             "metadata": {}
         }
@@ -780,28 +787,33 @@ Por favor, reformulá tu pregunta con más detalles.
 
     def _load_conversation_history(
         self,
-        session_id: str
+        session_id: str,
+        max_messages: int = 50  # FIX Cortez22 DEFECTO 1.7: Add limit parameter
     ) -> List[LLMMessage]:
         """
         ✅ NUEVO: Carga el historial de conversación de esta sesión como mensajes LLM.
-        
-        Recupera todas las trazas de la sesión y las convierte al formato de mensajes
-        que espera el LLM provider, manteniendo el contexto completo de la conversación.
-        
+
+        Recupera las trazas más recientes de la sesión y las convierte al formato de mensajes
+        que espera el LLM provider, manteniendo el contexto de la conversación.
+
+        FIX Cortez22 DEFECTO 1.7: Added limit to prevent OOM in long sessions
+
         Args:
             session_id: ID de la sesión actual
-        
+            max_messages: Límite máximo de mensajes a retornar (default: 50)
+
         Returns:
-            Lista de LLMMessage con el historial formateado
+            Lista de LLMMessage con el historial formateado (últimos max_messages)
         """
         if self.trace_repo is None:
             logger.warning("No trace repository available for conversation history")
             return []
-        
+
         try:
-            # Recuperar todas las trazas de esta sesión
-            db_traces = self.trace_repo.get_by_session(session_id)
-            
+            # FIX Cortez22 DEFECTO 1.7: Add limit=100 to prevent loading ALL traces
+            # This prevents OOM in sessions with thousands of interactions
+            db_traces = self.trace_repo.get_by_session(session_id, limit=100)
+
             messages = []
             for trace in db_traces:
                 # Agregar mensaje del usuario (STUDENT_PROMPT)
@@ -812,7 +824,7 @@ Por favor, reformulá tu pregunta con más detalles.
                             content=trace.content
                         )
                     )
-                
+
                 # Agregar respuesta del asistente (AI_RESPONSE o TUTOR_INTERVENTION)
                 elif trace.interaction_type in [
                     InteractionType.AI_RESPONSE.value,
@@ -824,7 +836,15 @@ Por favor, reformulá tu pregunta con más detalles.
                             content=trace.content
                         )
                     )
-            
+
+            # FIX Cortez22 DEFECTO 1.7: Limit to last N messages to prevent LLM token explosion
+            if len(messages) > max_messages:
+                messages = messages[-max_messages:]
+                logger.info(
+                    f"Truncated conversation history to last {max_messages} messages",
+                    extra={"session_id": session_id, "original_count": len(messages) + (len(messages) - max_messages)}
+                )
+
             logger.info(
                 f"Loaded conversation history: {len(messages)} messages",
                 extra={"session_id": session_id}

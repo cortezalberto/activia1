@@ -146,6 +146,39 @@ class TracesService extends BaseApiService {
   }
 
   /**
+   * FIX DEFECTO 5.1 Cortez14: Get N4 traceability data for an interaction
+   * Backend route: GET /api/v1/traceability/{interaction_id}
+   *
+   * FIX Cortez21 DEFECTO 3.1: Use get() helper instead of raw apiClient
+   *
+   * @param interactionId - ID of the interaction (or trace_id from interaction response)
+   * @returns N4 traceability data with nodes and metadata
+   */
+  async getN4(interactionId: string): Promise<{
+    trace_id: string;
+    nodes: Array<{
+      id: string;
+      level: 'N1' | 'N2' | 'N3' | 'N4';
+      timestamp: string;
+      data: Record<string, unknown>;
+      metadata: {
+        processing_time_ms?: number;
+        tokens_used?: number;
+        model?: string;
+        transformations?: string[];
+      };
+    }>;
+    metadata: {
+      total_processing_time_ms: number;
+      created_at: string;
+    };
+  }> {
+    // FIX Cortez21: Use get() helper which automatically extracts data from APIResponse
+    const { get } = await import('./client');
+    return get(`/traceability/${interactionId}`);
+  }
+
+  /**
    * Obtener trazas por estudiante (método simple, sin paginación expuesta)
    * @param studentId - ID del estudiante
    * @returns Lista de trazas cognitivas del estudiante (primera página por defecto)

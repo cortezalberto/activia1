@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { sessionsService, healthService } from '../services/api';
-import { Session, HealthStatus } from '../types';
+// FIX Cortez16: Use HealthResponse from api (healthService.check returns HealthResponse)
+import { Session, HealthResponse } from '../types';
 import {
   Sparkles,
   MessageSquare,
@@ -31,7 +32,8 @@ interface StatCard {
 export default function DashboardPage() {
   const { user } = useAuth();
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [health, setHealth] = useState<HealthStatus | null>(null);
+  // FIX Cortez16: Use HealthResponse type to match healthService.check() return type
+  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {

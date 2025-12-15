@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from ...database.repositories import ActivityRepository
 from ...database.models import ActivityDB
-from ..deps import get_db
+from ..deps import get_db, require_teacher_role
 from ..schemas.activity import (
     ActivityCreate,
     ActivityUpdate,
@@ -64,6 +64,7 @@ def get_activity_repository(db: Session = Depends(get_db)) -> ActivityRepository
 async def create_activity(
     activity_data: ActivityCreate,
     activity_repo: ActivityRepository = Depends(get_activity_repository),
+    _current_user: dict = Depends(require_teacher_role),  # FIX Cortez19: Add teacher auth
 ) -> APIResponse[ActivityResponse]:
     """
     Crea una nueva actividad de aprendizaje.
@@ -256,6 +257,7 @@ async def update_activity(
     activity_id: str,
     activity_update: ActivityUpdate,
     activity_repo: ActivityRepository = Depends(get_activity_repository),
+    _current_user: dict = Depends(require_teacher_role),  # FIX Cortez19: Add teacher auth
 ) -> APIResponse[ActivityResponse]:
     """
     Actualiza una actividad existente.
@@ -321,6 +323,7 @@ async def update_activity(
 async def publish_activity(
     activity_id: str,
     activity_repo: ActivityRepository = Depends(get_activity_repository),
+    _current_user: dict = Depends(require_teacher_role),  # FIX Cortez19: Add teacher auth
 ) -> APIResponse[ActivityResponse]:
     """
     Publica una actividad (cambia estado de draft a active).
@@ -363,6 +366,7 @@ async def publish_activity(
 async def archive_activity(
     activity_id: str,
     activity_repo: ActivityRepository = Depends(get_activity_repository),
+    _current_user: dict = Depends(require_teacher_role),  # FIX Cortez19: Add teacher auth
 ) -> APIResponse[ActivityResponse]:
     """
     Archiva una actividad.
@@ -405,6 +409,7 @@ async def archive_activity(
 async def delete_activity(
     activity_id: str,
     activity_repo: ActivityRepository = Depends(get_activity_repository),
+    _current_user: dict = Depends(require_teacher_role),  # FIX Cortez19: Add teacher auth
 ):
     """
     Elimina una actividad (soft delete).

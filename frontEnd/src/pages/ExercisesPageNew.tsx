@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Play, CheckCircle, XCircle, Clock, Award, ChevronRight, Code, Terminal, Sparkles, BarChart3 } from 'lucide-react';
-import { activitiesService } from '../services/api';
+// FIX DEFECTO 10.1 Cortez14: Use exercisesService for exercise operations
+import { exercisesService } from '../services/api';
 import { Exercise, SubmissionResult } from '../types';
 import Editor from '@monaco-editor/react';
 
@@ -20,7 +21,8 @@ const ExercisesPageNew: React.FC = () => {
   const loadExercises = async () => {
     try {
       setLoading(true);
-      const exercises = await activitiesService.list();
+      // FIX DEFECTO 10.1 Cortez14: Use exercisesService.list
+      const exercises = await exercisesService.list();
       setExercises(exercises || []);
     } catch (error) {
       console.error('Error loading exercises:', error);
@@ -40,7 +42,8 @@ const ExercisesPageNew: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const result = await activitiesService.submit({
+      // FIX DEFECTO 10.1 Cortez14: Use exercisesService.submit
+      const result = await exercisesService.submit({
         exercise_id: selectedExercise.id,
         code: code,
       });

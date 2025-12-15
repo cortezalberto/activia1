@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
-from ..deps import get_db, get_session_repository, get_trace_repository, get_llm_provider
+from ..deps import get_db, get_session_repository, get_trace_repository, get_llm_provider, get_current_user
 from ..schemas.common import APIResponse
 from ..schemas.simulator import (
     SimulatorInteractionRequest,
@@ -41,7 +41,9 @@ router = APIRouter(prefix="/simulators", tags=["Simulators"])
     summary="Listar simuladores disponibles",
     description="Obtiene la lista de todos los simuladores profesionales disponibles"
 )
-async def list_simulators() -> APIResponse[List[SimulatorInfoResponse]]:
+async def list_simulators(
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez22 DEFECTO 2.1: Require auth
+) -> APIResponse[List[SimulatorInfoResponse]]:
     """
     Lista todos los simuladores profesionales disponibles en el sistema.
 

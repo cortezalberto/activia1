@@ -66,13 +66,16 @@ export interface RiskTrendData {
 
 /**
  * Cohort Report Request
+ * FIX Cortez19: Updated to match backend schema (reports.py:44-52)
+ * NOTE: All fields are required by backend
  */
 export interface CohortReportRequest {
-  course_id?: string;
-  activity_ids?: string[];
-  start_date?: string;
-  end_date?: string;
-  include_individual_details?: boolean;
+  course_id: string;
+  teacher_id: string;
+  student_ids: string[];
+  period_start: string;  // ISO datetime string
+  period_end: string;    // ISO datetime string
+  export_format?: 'json' | 'pdf' | 'xlsx';
 }
 
 /**
@@ -96,12 +99,15 @@ export interface CohortReport {
 
 /**
  * Risk Dashboard Request
+ * FIX Cortez19: Updated to match backend schema (reports.py:55-62)
+ * NOTE: All fields are required by backend
  */
 export interface RiskDashboardRequest {
-  scope: 'activity' | 'course' | 'institution';
-  activity_id?: string;
-  course_id?: string;
-  period?: string;
+  course_id: string;
+  teacher_id: string;
+  student_ids: string[];
+  period_start: string;  // ISO datetime string
+  period_end: string;    // ISO datetime string
 }
 
 /**
@@ -272,10 +278,17 @@ class ReportsService extends BaseApiService {
   /**
    * Get export history (admin only)
    * Backend route: GET /api/v1/export/history
+   * FIX Cortez21 DEFECTO 3.2: Use get() helper which handles APIResponse wrapper
    */
   async getExportHistory(): Promise<ExportHistoryItem[]> {
+    // Note: Using apiClient directly since /export is a different base path than /reports
+    // But properly extracting data from APIResponse wrapper
     const response = await apiClient.get('/export/history');
-    return response.data?.data || response.data || [];
+    // Handle both wrapped {success, data} and raw array responses
+    if (response.data && typeof response.data === 'object' && 'data' in response.data) {
+      return response.data.data || [];
+    }
+    return Array.isArray(response.data) ? response.data : [];
   }
 
   /**

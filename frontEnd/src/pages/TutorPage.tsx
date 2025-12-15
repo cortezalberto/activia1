@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../shared/components/Toast/Toast';
 import { sessionsService, interactionsService, tracesService, risksService } from '../services/api';
-import { ChatMessage, Session, TraceabilityN4, RiskAnalysis5D } from '../types';
+import { ChatMessage, Session, TraceabilityN4, RiskAnalysis5D, SessionMode } from '../types';
 import ReactMarkdown from 'react-markdown';
 import CreateSessionModal from '../components/CreateSessionModal';
 import TraceabilityViewer from '../components/TraceabilityViewer';
@@ -59,10 +59,11 @@ export default function TutorPage() {
   const initializeSession = async () => {
     setIsCreatingSession(true);
     try {
+      // FIX Cortez16: Use SessionMode enum instead of string literal
       const newSession = await sessionsService.create({
         student_id: user?.id || 'guest',
         activity_id: 'general_learning',
-        mode: 'TUTOR'
+        mode: SessionMode.TUTOR
       });
       setSession(newSession);
       
@@ -134,16 +135,19 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
         setLastTraceId(interactionResult.trace_id);
       }
 
+      // FIX DEFECTO 5.2 Cortez14: Use correct field names from InteractionResponse
       const aiMessage: ChatMessage = {
         id: interactionResult.interaction_id,
         role: 'assistant',
         content: interactionResult.response,
         timestamp: new Date(),
         metadata: {
-          cognitiveState: interactionResult.cognitive_state,
-          helpLevel: interactionResult.help_level,
-          risks: interactionResult.risks_detected,
-          processingTime: interactionResult.processing_time_ms
+          agent_used: interactionResult.agent_used,
+          cognitive_state: interactionResult.cognitive_state_detected,  // FIX: correct field name
+          ai_involvement: interactionResult.ai_involvement,
+          blocked: interactionResult.blocked,
+          block_reason: interactionResult.block_reason ?? undefined,
+          risks_detected: interactionResult.risks_detected
         }
       };
 
@@ -210,7 +214,15 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
     setIsLoadingRisks(true);
     try {
       const data = await risksService.analyze5D(session.id);
-      setRiskAnalysisData(data);
+      // FIX Cortez16: Cast response to RiskAnalysis5D type
+      setRiskAnalysisData({
+        session_id: data.session_id,
+        overall_score: data.overall_score,
+        risk_level: data.risk_level as RiskAnalysis5D['risk_level'],
+        dimensions: data.dimensions as RiskAnalysis5D['dimensions'],
+        top_risks: data.top_risks as RiskAnalysis5D['top_risks'],
+        recommendations: data.recommendations
+      });
       setShowRiskAnalysis(true);
     } catch (error: unknown) {
       if (import.meta.env.DEV) {
@@ -354,9 +366,10 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
                       <div className="flex items-center gap-2 mb-3 pb-2 border-b border-[var(--border-color)]">
                         <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
                         <span className="text-sm font-medium text-[var(--accent-primary)]">Tutor IA</span>
-                        {message.metadata?.cognitiveState && (
+                        {/* FIX DEFECTO 5.2 Cortez14: Use correct field name cognitive_state */}
+                        {message.metadata?.cognitive_state && (
                           <span className="ml-auto text-xs px-2 py-0.5 rounded-full bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]">
-                            {message.metadata.cognitiveState}
+                            {message.metadata.cognitive_state}
                           </span>
                         )}
                       </div>
@@ -366,20 +379,19 @@ Soy tu tutor de IA, diseñado para ayudarte a aprender programación de manera e
                       <ReactMarkdown>{message.content}</ReactMarkdown>
                     </div>
 
-                    {message.metadata?.risks && message.metadata.risks.length > 0 && (
+                    {/* FIX DEFECTO 5.2 Cortez14: Use correct field name risks_detected */}
+                    {message.metadata?.risks_detected && message.metadata.risks_detected.length > 0 && (
                       <div className="mt-3 pt-3 border-t border-[var(--border-color)]">
                         <div className="flex items-center gap-2 text-xs text-[var(--warning)]">
                           <AlertCircle className="w-3 h-3" />
-                          <span>Riesgos detectados: {message.metadata.risks.length}</span>
+                          <span>Riesgos detectados: {message.metadata.risks_detected.length}</span>
                         </div>
                       </div>
                     )}
 
+                    {/* FIX Cortez16: Removed processingTime - not in ChatMessage.metadata */}
                     <div className={`mt-2 text-xs ${message.role === 'user' ? 'text-white/60' : 'text-[var(--text-muted)]'}`}>
                       {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      {message.metadata?.processingTime && (
-                        <span className="ml-2">• {message.metadata.processingTime}ms</span>
-                      )}
                     </div>
                   </div>
                 </div>

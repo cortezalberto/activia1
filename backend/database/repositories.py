@@ -908,6 +908,65 @@ class TraceRepository:
             .all()
         )
 
+    def get_by_student_filtered(
+        self,
+        student_id: str,
+        activity_id: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0
+    ) -> List[CognitiveTraceDB]:
+        """
+        FIX Cortez21 DEFECTO 5.1: Get student traces with SQL filtering.
+        Filters directly in SQL instead of loading all traces and filtering in Python.
+
+        Args:
+            student_id: Student ID
+            activity_id: Optional activity ID filter
+            limit: Maximum records to return
+            offset: Records to skip
+
+        Returns:
+            List of filtered and paginated traces
+        """
+        query = self.db.query(CognitiveTraceDB).filter(
+            CognitiveTraceDB.student_id == student_id
+        )
+
+        if activity_id:
+            query = query.filter(CognitiveTraceDB.activity_id == activity_id)
+
+        return (
+            query
+            .order_by(desc(CognitiveTraceDB.created_at))
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+
+    def count_by_student_filtered(
+        self,
+        student_id: str,
+        activity_id: Optional[str] = None
+    ) -> int:
+        """
+        FIX Cortez21 DEFECTO 5.1: Count student traces with SQL filtering.
+
+        Args:
+            student_id: Student ID
+            activity_id: Optional activity ID filter
+
+        Returns:
+            Count of traces matching the filters
+        """
+        query = self.db.query(CognitiveTraceDB).filter(
+            CognitiveTraceDB.student_id == student_id
+        )
+
+        if activity_id:
+            query = query.filter(CognitiveTraceDB.activity_id == activity_id)
+
+        return query.count()
+
     def count_by_session(self, session_id: str) -> int:
         """Count traces in a session"""
         return (
@@ -1762,9 +1821,12 @@ class ActivityRepository:
         self.db.refresh(activity)
         return activity
 
-    def get_by_id(self, id: str) -> Optional[ActivityDB]:
-        """Get activity by ID"""
-        return self.db.query(ActivityDB).filter(ActivityDB.id == id).first()
+    def get_by_id(self, activity_id: str) -> Optional[ActivityDB]:
+        """Get activity by ID
+
+        FIX Cortez20: Renamed param from 'id' to 'activity_id' for consistency
+        """
+        return self.db.query(ActivityDB).filter(ActivityDB.id == activity_id).first()
 
     def get_by_activity_id(self, activity_id: str) -> Optional[ActivityDB]:
         """Get activity by activity_id (unique identifier)"""
@@ -3899,10 +3961,13 @@ class StudentProfileRepository:
         )
         return profile
 
-    def get_by_id(self, id: str) -> Optional[StudentProfileDB]:
-        """Get profile by internal ID."""
+    def get_by_id(self, profile_id: str) -> Optional[StudentProfileDB]:
+        """Get profile by internal ID.
+
+        FIX Cortez20: Renamed param from 'id' to 'profile_id' for consistency
+        """
         return self.db.query(StudentProfileDB).filter(
-            StudentProfileDB.id == id
+            StudentProfileDB.id == profile_id
         ).first()
 
     def get_by_student_id(self, student_id: str) -> Optional[StudentProfileDB]:

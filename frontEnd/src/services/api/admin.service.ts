@@ -61,6 +61,22 @@ interface LLMTestResponse {
   message?: string;
 }
 
+// FIX Cortez21 DEFECTO 3.3: Define typed response for backend providers
+interface LLMProviderResponse {
+  provider: string;
+  model: string;
+  temperature?: number;
+  max_tokens?: number;
+  enabled: boolean;
+  api_key_configured: boolean;
+  limits?: {
+    requests_per_day: string | number;
+    tokens_per_month: string | number;
+  };
+  privacy_compliant: boolean;
+  cost_per_1k_tokens?: number;
+}
+
 /**
  * AdminService - Uses BaseApiService for consistent response handling
  */
@@ -72,12 +88,13 @@ class AdminService extends BaseApiService {
   /**
    * Get LLM providers configuration
    * Backend route: GET /api/v1/admin/llm/providers
+   * FIX Cortez21 DEFECTO 3.3: Replace any[] with typed LLMProviderResponse[]
    */
   async getLLMConfig(): Promise<LLMConfiguration[]> {
-    const providers = await this.get<any[]>('/providers');
+    const providers = await this.get<LLMProviderResponse[]>('/providers');
     if (!Array.isArray(providers)) return [];
-    return providers.map((p: any) => ({
-      provider: p.provider,
+    return providers.map((p: LLMProviderResponse) => ({
+      provider: p.provider as LLMConfiguration['provider'],
       model: p.model,
       temperature: p.temperature,
       max_tokens: p.max_tokens,
@@ -128,17 +145,18 @@ class AdminService extends BaseApiService {
   /**
    * Get system metrics
    * Backend route: GET /api/v1/admin/llm/metrics
+   * FIX Cortez21 DEFECTO 3.4: Replace any with SystemMetrics type
    */
   async getSystemMetrics(): Promise<SystemMetrics> {
-    const data = await this.get<any>('/metrics');
+    const data = await this.get<SystemMetrics>('/metrics');
     return {
-      total_users: data.total_users || 0,
-      active_sessions: data.active_sessions || 0,
-      total_sessions_today: data.total_sessions_today || 0,
-      total_interactions: data.total_interactions || 0,
-      avg_response_time_ms: data.avg_response_time_ms || 0,
-      llm_usage: data.llm_usage || [],
-      storage_used_mb: data.storage_used_mb || 0,
+      total_users: data?.total_users || 0,
+      active_sessions: data?.active_sessions || 0,
+      total_sessions_today: data?.total_sessions_today || 0,
+      total_interactions: data?.total_interactions || 0,
+      avg_response_time_ms: data?.avg_response_time_ms || 0,
+      llm_usage: data?.llm_usage || [],
+      storage_used_mb: data?.storage_used_mb || 0,
     };
   }
 

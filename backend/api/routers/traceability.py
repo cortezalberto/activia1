@@ -1,5 +1,7 @@
 """
 Router para trazabilidad N4
+
+FIX Cortez21 DEFECTO 2.2, 2.4: Added authentication and typed response schemas
 """
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Dict, Any, Optional
@@ -9,22 +11,50 @@ from sqlalchemy.orm import Session
 
 from ...database.repositories import TraceRepository, SessionRepository, RiskRepository
 from ...database.models import SimulatorEventDB, CognitiveTraceDB, RiskDB, EvaluationDB
-from ..deps import get_trace_repository, get_session_repository, get_risk_repository, get_db
+from ..deps import get_trace_repository, get_session_repository, get_risk_repository, get_db, get_current_user
 from ..schemas.common import APIResponse
 from ..exceptions import SessionNotFoundError
 
 router = APIRouter(prefix="/traceability", tags=["Traceability N4"])
 
 
+# FIX Cortez21 DEFECTO 2.4: Define typed response schema
+class TraceabilityNodeMetadata(BaseModel):
+    processing_time_ms: int
+    tokens_used: Optional[int] = None
+    model: Optional[str] = None
+    transformations: List[str] = []
+
+
+class TraceabilityNode(BaseModel):
+    id: str
+    level: str  # N1, N2, N3, N4
+    timestamp: str
+    data: Dict[str, Any]
+    metadata: TraceabilityNodeMetadata
+
+
+class TraceabilityN4Response(BaseModel):
+    session_id: str
+    trace_id: str
+    nodes: List[TraceabilityNode]
+    total_latency_ms: int
+    total_tokens: int
+
+    class Config:
+        from_attributes = True
+
+
 @router.get(
     "/{trace_id}",
-    response_model=APIResponse,
+    response_model=APIResponse[TraceabilityN4Response],  # FIX Cortez21: Typed response_model
     summary="Trazabilidad N4",
     description="Obtiene la traza completa del procesamiento en 4 niveles (N1-Raw, N2-Preprocessed, N3-LLM, N4-Postprocessed)"
 )
 async def get_traceability_n4(
     trace_id: str,
-    trace_repo: TraceRepository = Depends(get_trace_repository)
+    trace_repo: TraceRepository = Depends(get_trace_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez21 DEFECTO 2.2: Require auth
 ):
     """
     Obtiene la trazabilidad completa de una traza cognitiva en 4 niveles:
@@ -207,6 +237,7 @@ async def get_session_traceability(
     session_id: str,
     session_repo: SessionRepository = Depends(get_session_repository),
     db: Session = Depends(get_db),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez22 DEFECTO 2.3: Require auth
 ) -> APIResponse[SessionTraceabilityResponse]:
     """
     Motor de Trazabilidad (TC-N4)

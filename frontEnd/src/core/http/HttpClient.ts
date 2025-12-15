@@ -270,9 +270,14 @@ export class HttpClient {
   }
 
   // Queue management for rate-limited requests
+  // FIX Cortez16: Use type assertion for queue item to handle generic type
   async queueRequest<T>(config: AxiosRequestConfig): Promise<T> {
     return new Promise((resolve, reject) => {
-      this.requestQueue.push({ config, resolve, reject });
+      this.requestQueue.push({
+        config,
+        resolve: resolve as (value: unknown) => void,
+        reject
+      });
       if (!this.isProcessingQueue) {
         this.processQueue();
       }
@@ -293,7 +298,8 @@ export class HttpClient {
         const response = await this.client(item.config);
         item.resolve(this.extractData(response));
       } catch (error) {
-        item.reject(error);
+        // FIX Cortez16: Cast error to expected type
+        item.reject(error as Error | AxiosError);
       }
 
       await this.sleep(this.QUEUE_PROCESS_DELAY);

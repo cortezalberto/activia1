@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { simulatorsService, sessionsService } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
-import { Simulator, SimulatorType, Session, ChatMessage } from '../types';
+import { Simulator, SimulatorType, Session, ChatMessage, SessionMode } from '../types';
 import ReactMarkdown from 'react-markdown';
 import {
   Users,
@@ -55,7 +55,8 @@ export default function SimulatorsPage() {
 
     const fetchSimulators = async () => {
       try {
-        const simulatorsList = await simulatorsService.list();
+        // FIX Cortez16: Use getAllSimulators() instead of list()
+        const simulatorsList = await simulatorsService.getAllSimulators();
 
         // Only update state if component is still mounted
         if (!abortController.signal.aborted) {
@@ -135,10 +136,11 @@ export default function SimulatorsPage() {
     setMessages([]);
 
     try {
+      // FIX Cortez16: Use SessionMode enum instead of string literal
       const newSession = await sessionsService.create({
         student_id: user?.id || 'guest',
         activity_id: `simulator_${simulator.type.toLowerCase()}`,
-        mode: 'SIMULATOR',
+        mode: SessionMode.SIMULATOR,
         simulator_type: simulator.type
       });
       setSession(newSession);
@@ -240,8 +242,8 @@ Necesito revisar el código del último sprint antes de que pase a producción.
         content: msg.content
       }));
 
-      const result = await simulatorsService.interact({
-        session_id: session.id,
+      // FIX Cortez16: interact() takes (sessionId, interaction) - two arguments
+      const result = await simulatorsService.interact(session.id, {
         simulator_type: selectedSimulator.type,
         prompt: userMessage.content,
         context: {
@@ -250,13 +252,14 @@ Necesito revisar el código del último sprint antes de que pase a producción.
         }
       });
 
+      // FIX Cortez16: Use snake_case cognitive_state
       const aiMessage: ChatMessage = {
         id: Date.now().toString() + '-ai',
         role: 'assistant',
         content: result.response,
         timestamp: new Date(),
         metadata: {
-          cognitiveState: 'simulator'
+          cognitive_state: 'simulator'
         }
       };
 

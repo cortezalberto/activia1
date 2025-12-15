@@ -67,12 +67,15 @@ const DIMENSION_CONFIG = {
   }
 };
 
+// FIX DEFECTO 5.3 Cortez14: Add created_at to match backend SessionResponse
 interface SessionSummary {
   id: string;
   activity_id: string;
   student_id: string;
   mode?: SessionMode;
   status?: string;
+  created_at?: string;  // FIX DEFECTO 5.3
+  updated_at?: string;
 }
 
 const RISK_LEVEL_COLORS: Record<string, string> = {
@@ -90,20 +93,30 @@ export const RiskAnalyzer: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
 
+  // FIX Cortez20: Add cleanup to prevent memory leak on unmount
   useEffect(() => {
-    loadSessions();
-  }, []);
+    let isMounted = true;
 
-  // FIX 2.2: Use correct service pattern (Cortez2 audit)
-  const loadSessions = async () => {
-    try {
-      const response = await sessionsService.list('');
-      setSessions(response?.data || []);
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
-      showToast(`Error cargando sesiones: ${errorMessage}`, 'error');
-    }
-  };
+    const loadSessions = async () => {
+      try {
+        const response = await sessionsService.list('');
+        if (isMounted) {
+          setSessions((response?.data || []) as SessionSummary[]);
+        }
+      } catch (error: unknown) {
+        if (isMounted) {
+          const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+          showToast(`Error cargando sesiones: ${errorMessage}`, 'error');
+        }
+      }
+    };
+
+    loadSessions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [showToast]);
 
   // FIX 2.2: Use risksService instead of httpClient directly (Cortez2 audit)
   const analyzeRisks = async (sessionId: string) => {
@@ -112,7 +125,15 @@ export const RiskAnalyzer: React.FC = () => {
 
     try {
       const response = await risksService.analyze5D(sessionId);
-      setAnalysis(response);
+      // FIX Cortez16: Cast response to RiskAnalysis type
+      setAnalysis({
+        session_id: response.session_id,
+        overall_score: response.overall_score,
+        risk_level: response.risk_level as RiskLevel,
+        dimensions: response.dimensions as RiskAnalysis['dimensions'],
+        top_risks: response.top_risks as RiskAnalysis['top_risks'],
+        recommendations: response.recommendations
+      });
 
       // Alert if critical risks (using lowercase value to match backend)
       if (response.risk_level === 'critical') {
@@ -171,7 +192,8 @@ export const RiskAnalyzer: React.FC = () => {
                   </div>
                   <div className="session-meta">
                     <span>👤 {session.student_id}</span>
-                    <span>📅 {new Date(session.created_at).toLocaleDateString()}</span>
+                    {/* FIX Cortez16: Handle undefined created_at */}
+                    <span>📅 {session.created_at ? new Date(session.created_at).toLocaleDateString() : 'N/A'}</span>
                   </div>
                 </li>
               ))}

@@ -275,7 +275,11 @@ class SimulatorsService extends BaseApiService {
             : 0,
         };
       }
-    } catch {
+    } catch (error) {
+      // FIX Cortez21 DEFECTO 7.2: Add logging with context
+      if (import.meta.env.DEV) {
+        console.warn(`Failed to fetch evaluation for session ${sessionId}:`, error);
+      }
       // Evaluation not yet available, return placeholder
     }
 
@@ -340,7 +344,11 @@ class SimulatorsService extends BaseApiService {
         .map((s: SessionResponse) => this.mapSessionToSimulatorSession(s));
 
       return simulatorSessions;
-    } catch {
+    } catch (error) {
+      // FIX Cortez21 DEFECTO 7.3: Add logging with context
+      if (import.meta.env.DEV) {
+        console.warn(`Failed to fetch simulator history for student ${studentId}:`, error);
+      }
       // Return empty array on error to maintain backwards compatibility
       return [];
     }
@@ -349,33 +357,35 @@ class SimulatorsService extends BaseApiService {
   /**
    * Get specific simulator info
    * Backend route: GET /api/v1/simulators/{simulator_type}
+   * FIX Cortez21 DEFECTO 3.7: Replace any with SimulatorInfo type
    */
   async getSimulatorInfo(simulatorType: SimulatorType): Promise<SimulatorInfo> {
-    const info = await this.get<any>(`/${simulatorType}`);
+    const info = await this.get<SimulatorInfo>(`/${simulatorType}`);
     return {
-      type: (info.type || '').toLowerCase() as SimulatorType,
-      name: info.name,
-      description: info.description,
-      competencies: info.competencies || [],
-      status: info.status || 'active',
-      example_questions: info.example_questions,
+      type: ((info?.type || '') as string).toLowerCase() as SimulatorType,
+      name: info?.name || '',
+      description: info?.description || '',
+      competencies: info?.competencies || [],
+      status: info?.status || 'active',
+      example_questions: info?.example_questions,
     };
   }
 
   /**
    * Get all simulators with full info
    * Backend route: GET /api/v1/simulators
+   * FIX Cortez21 DEFECTO 3.7: Replace any[] with SimulatorInfo[] type
    */
   async getAllSimulators(): Promise<SimulatorInfo[]> {
-    const simulators = await this.get<any[]>('');
+    const simulators = await this.get<SimulatorInfo[]>('');
     if (!Array.isArray(simulators)) return [];
-    return simulators.map((s: any) => ({
-      type: (s.type || '').toLowerCase() as SimulatorType,
-      name: s.name,
-      description: s.description,
-      competencies: s.competencies || [],
-      status: s.status || 'active',
-      example_questions: s.example_questions,
+    return simulators.map((s: SimulatorInfo) => ({
+      type: ((s?.type || '') as string).toLowerCase() as SimulatorType,
+      name: s?.name || '',
+      description: s?.description || '',
+      competencies: s?.competencies || [],
+      status: s?.status || 'active',
+      example_questions: s?.example_questions,
     }));
   }
 }

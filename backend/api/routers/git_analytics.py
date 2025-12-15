@@ -1,25 +1,119 @@
 """
 Router para Git Analytics
+
+FIX Cortez21 DEFECTO 2.1, 2.5: Added authentication and typed response_model
+FIX Cortez22 DEFECTO 1.2: Added path validation to prevent command injection
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from datetime import datetime, timedelta
 import subprocess
 import os
+import re
+from pydantic import BaseModel
 
 from ..schemas.common import APIResponse
+from ..deps import get_current_user
 
 router = APIRouter(prefix="/git-analytics", tags=["Git Analytics"])
 
 
+# FIX Cortez22 DEFECTO 1.2: Path validation to prevent command injection
+def is_safe_git_path(repo_path: str) -> bool:
+    """
+    Validates that the repository path is safe for git operations.
+    Prevents command injection by ensuring the path:
+    - Is an absolute path
+    - Contains only allowed characters
+    - Does not contain shell metacharacters
+    - Actually exists and is a directory
+    - Contains a .git directory (is a git repository)
+    """
+    # Check for null bytes (used in some injection attacks)
+    if '\x00' in repo_path:
+        return False
+
+    # Check for shell metacharacters that could enable injection
+    dangerous_chars = ['|', '&', ';', '$', '`', '(', ')', '{', '}', '[', ']', '<', '>', '!', '\n', '\r']
+    if any(char in repo_path for char in dangerous_chars):
+        return False
+
+    # Check for path traversal attempts
+    if '..' in repo_path:
+        return False
+
+    # Normalize the path and check it's absolute
+    normalized_path = os.path.normpath(repo_path)
+    if not os.path.isabs(normalized_path):
+        return False
+
+    # Check the path exists and is a directory
+    if not os.path.isdir(normalized_path):
+        return False
+
+    # Check it's a git repository (has .git directory or is a bare repo)
+    git_dir = os.path.join(normalized_path, '.git')
+    if not (os.path.isdir(git_dir) or os.path.isfile(os.path.join(normalized_path, 'HEAD'))):
+        return False
+
+    return True
+
+
+# FIX Cortez21 DEFECTO 2.5: Define typed response schema
+class ContributorStats(BaseModel):
+    name: str
+    email: str
+    commits: int
+    insertions: int
+    deletions: int
+    percentage: float
+
+
+class TrendData(BaseModel):
+    date: str
+    commits: int
+    insertions: int
+    deletions: int
+
+
+class GitMetrics(BaseModel):
+    total_commits: int
+    avg_commits_per_day: float
+    total_insertions: int
+    total_deletions: int
+    code_churn: int
+    avg_commit_size: float
+    refactoring_ratio: float
+
+
+class QualityIndicators(BaseModel):
+    message_quality_score: float
+    avg_message_length: float
+    conventional_commits_ratio: float
+
+
+class GitAnalyticsResponse(BaseModel):
+    repository: str
+    branch: str
+    period: dict
+    metrics: GitMetrics
+    contributors: List[ContributorStats]
+    trends: List[TrendData]
+    quality_indicators: QualityIndicators
+
+    class Config:
+        from_attributes = True
+
+
 @router.get(
     "/analytics",
-    response_model=APIResponse,
+    response_model=APIResponse[GitAnalyticsResponse],  # FIX Cortez21: Typed response_model
     summary="Git Analytics Dashboard",
     description="Obtiene métricas de commits, colaboración y calidad de código del repositorio"
 )
 async def get_git_analytics(
-    period: str = Query("30d", regex="^(7d|30d|90d|1y)$")
+    period: str = Query("30d", regex="^(7d|30d|90d|1y)$"),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez21 DEFECTO 2.1: Require auth
 ):
     """
     Obtiene analytics del repositorio Git:
@@ -47,7 +141,14 @@ async def get_git_analytics(
     try:
         # Obtener ruta del repositorio (asumimos que estamos en el repo)
         repo_path = os.getcwd()
-        
+
+        # FIX Cortez22 DEFECTO 1.2: Validate path before git operations
+        if not is_safe_git_path(repo_path):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid repository path: not a valid git repository"
+            )
+
         # Obtener commits del período
         git_log_cmd = [
             "git", "log",

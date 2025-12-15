@@ -63,6 +63,44 @@ export interface GitCorrelation {
   insights: string[];
 }
 
+/**
+ * Git Analytics response type
+ * FIX Cortez20: Define type for reuse in method signature and get() call
+ */
+export interface GitAnalyticsResponse {
+  repository: string;
+  branch: string;
+  period: { start: string; end: string };
+  metrics: {
+    total_commits: number;
+    avg_commits_per_day: number;
+    total_insertions: number;
+    total_deletions: number;
+    code_churn: number;
+    avg_commit_size: number;
+    refactoring_ratio: number;
+  };
+  contributors: Array<{
+    name: string;
+    email: string;
+    commits: number;
+    insertions: number;
+    deletions: number;
+    percentage: number;
+  }>;
+  trends: Array<{
+    date: string;
+    commits: number;
+    insertions: number;
+    deletions: number;
+  }>;
+  quality_indicators: {
+    message_quality_score: number;
+    avg_message_length: number;
+    conventional_commits_ratio: number;
+  };
+}
+
 interface SyncCommitsRequest {
   session_id: string;
   repo_path: string;
@@ -70,10 +108,36 @@ interface SyncCommitsRequest {
   until?: string;
 }
 
+// FIX Cortez21 DEFECTO 3.5: Replace any[] with GitTrace[]
 interface SyncCommitsResponse {
   session_id: string;
   commits_synced: number;
-  git_traces: any[];
+  git_traces: GitTrace[];
+}
+
+// FIX Cortez21 DEFECTO 3.6: Define types for data transformation
+interface SessionListItem {
+  id: string;
+  student_id: string;
+  activity_id?: string;
+  status: string;
+}
+
+interface RawGitTrace {
+  id: string;
+  session_id: string;
+  activity_id?: string;
+  timestamp: string;
+  event_type?: string;
+  commit_hash?: string;
+  commit_message?: string;
+  author_name?: string;
+  author_email?: string;
+  files_changed?: GitFileChange[];
+  detected_patterns?: string[];
+  total_lines_added?: number;
+  total_lines_deleted?: number;
+  complexity_delta?: number;
 }
 
 /**
@@ -119,53 +183,26 @@ class GitService extends BaseApiService {
   /**
    * FIX 2.2: Get repository analytics for a period (Cortez2 audit)
    * Backend route: GET /api/v1/git-analytics?period={period}
+   * FIX Cortez20: Use GitAnalyticsResponse type for consistency
    */
-  async getAnalytics(period: string = '30d'): Promise<{
-    repository: string;
-    branch: string;
-    period: { start: string; end: string };
-    metrics: {
-      total_commits: number;
-      avg_commits_per_day: number;
-      total_insertions: number;
-      total_deletions: number;
-      code_churn: number;
-      avg_commit_size: number;
-      refactoring_ratio: number;
-    };
-    contributors: Array<{
-      name: string;
-      email: string;
-      commits: number;
-      insertions: number;
-      deletions: number;
-      percentage: number;
-    }>;
-    trends: Array<{
-      date: string;
-      commits: number;
-      insertions: number;
-      deletions: number;
-    }>;
-    quality_indicators: {
-      message_quality_score: number;
-      avg_message_length: number;
-      conventional_commits_ratio: number;
-    };
-  }> {
-    // Use git-analytics endpoint (different from /git)
-    return this.client.get(`/git-analytics?period=${period}`);
+  async getAnalytics(period: string = '30d'): Promise<GitAnalyticsResponse> {
+    // FIX Cortez20: Use get() helper which extracts data from APIResponse wrapper
+    // git-analytics endpoint is different from /git baseUrl
+    return get<GitAnalyticsResponse>(`/git-analytics?period=${period}`);
   }
 
   /**
    * Get student's Git history by querying their sessions
    * Backend doesn't have direct student endpoint, so we query sessions first
    * then aggregate git traces from each session
+   *
+   * FIX Cortez21 DEFECTO 3.6, 7.1: Replace any types and add logging to catch blocks
    */
   async getStudentGitHistory(studentId: string): Promise<GitTrace[]> {
     try {
       // Step 1: Get all sessions for the student using client helper
-      const sessionsData = await get<any>(`/sessions?student_id=${studentId}`);
+      // FIX Cortez21: Use typed SessionListItem instead of any
+      const sessionsData = await get<SessionListItem[]>(`/sessions?student_id=${studentId}`);
       const sessions = Array.isArray(sessionsData) ? sessionsData : [];
 
       if (sessions.length === 0) {
@@ -173,12 +210,16 @@ class GitService extends BaseApiService {
       }
 
       // Step 2: Get git traces for each session in parallel
-      const tracePromises = sessions.map(async (session: any) => {
+      // FIX Cortez21: Use typed SessionListItem instead of any
+      const tracePromises = sessions.map(async (session: SessionListItem) => {
         try {
           const traces = await this.get<GitTrace[]>(`/session/${session.id}`);
           return Array.isArray(traces) ? traces : [];
-        } catch {
-          // Session may not have git traces, return empty
+        } catch (error) {
+          // FIX Cortez21 DEFECTO 7.1: Add logging with context
+          if (import.meta.env.DEV) {
+            console.warn(`Failed to get git traces for session ${session.id}:`, error);
+          }
           return [];
         }
       });
@@ -186,9 +227,10 @@ class GitService extends BaseApiService {
       const traceResults = await Promise.all(tracePromises);
 
       // Step 3: Flatten and map to GitTrace interface
+      // FIX Cortez21: Use typed RawGitTrace instead of any
       const allTraces: GitTrace[] = traceResults
         .flat()
-        .map((t: any) => ({
+        .map((t: RawGitTrace) => ({
           id: t.id,
           session_id: t.session_id,
           student_id: studentId,
@@ -213,7 +255,10 @@ class GitService extends BaseApiService {
 
       return allTraces;
     } catch (error) {
-      console.error('Error fetching student git history:', error);
+      // FIX Cortez21: Add context to error logging
+      if (import.meta.env.DEV) {
+        console.error(`Error fetching git history for student ${studentId}:`, error);
+      }
       return [];
     }
   }

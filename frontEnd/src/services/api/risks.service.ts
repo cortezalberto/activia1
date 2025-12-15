@@ -14,6 +14,7 @@
  */
 
 import { BaseApiService } from './base.service';
+import { get } from './client';  // FIX Cortez20: Import for unwrapped requests
 import type { Risk } from '@/types/api.types';
 
 /**
@@ -164,8 +165,27 @@ class RisksService extends BaseApiService {
     }>;
     recommendations: string[];
   }> {
-    // Use risk-analysis endpoint (different from /risks)
-    return this.client.get(`/risk-analysis/${sessionId}`);
+    // FIX Cortez20: Use get() helper which extracts data from APIResponse wrapper
+    // risk-analysis endpoint is different from /risks baseUrl
+    return get<{
+      session_id: string;
+      overall_score: number;
+      risk_level: string;
+      dimensions: {
+        cognitive: { score: number; level: string; indicators: string[] };
+        ethical: { score: number; level: string; indicators: string[] };
+        epistemic: { score: number; level: string; indicators: string[] };
+        technical: { score: number; level: string; indicators: string[] };
+        governance: { score: number; level: string; indicators: string[] };
+      };
+      top_risks: Array<{
+        dimension: string;
+        description: string;
+        severity: string;
+        mitigation: string;
+      }>;
+      recommendations: string[];
+    }>(`/risk-analysis/${sessionId}`);
   }
 }
 

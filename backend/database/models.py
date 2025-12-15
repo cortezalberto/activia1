@@ -77,7 +77,8 @@ class SessionDB(Base, BaseModel):
     mode = Column(String(50), nullable=False, default="TUTOR")  # AgentMode
 
     # Simulator type (when mode=SIMULATOR)
-    # Values: product_owner, scrum_master, tech_interviewer, incident_responder, client, devsecops
+    # V1 Values: product_owner, scrum_master, tech_interviewer, incident_responder, client, devsecops
+    # V2 Values: senior_dev, qa_engineer, security_auditor, tech_lead, demanding_client
     simulator_type = Column(String(50), nullable=True, index=True)
 
     # NEW: User authentication relationship
@@ -179,8 +180,9 @@ class SessionDB(Base, BaseModel):
             name='ck_session_mode_valid'
         ),
         # FIX 1.4 Cortez5: Check constraint for valid simulator_type values (nullable)
+        # FIX Cortez21 DEFECTO 9.2: Added V2 simulators (senior_dev, qa_engineer, security_auditor, tech_lead, demanding_client)
         CheckConstraint(
-            "simulator_type IS NULL OR simulator_type IN ('product_owner', 'scrum_master', 'tech_interviewer', 'incident_responder', 'client', 'devsecops')",
+            "simulator_type IS NULL OR simulator_type IN ('product_owner', 'scrum_master', 'tech_interviewer', 'incident_responder', 'client', 'devsecops', 'senior_dev', 'qa_engineer', 'security_auditor', 'tech_lead', 'demanding_client')",
             name='ck_session_simulator_type_valid'
         ),
     )
@@ -1053,11 +1055,13 @@ class RiskAlertDB(Base, BaseModel):
     status = Column(String(20), default="open")  # open, acknowledged, investigating, resolved, false_positive
     acknowledged_at = Column(DateTime, nullable=True)
     # FIX 1.4 Cortez6: Added FK constraint to users table
-    acknowledged_by = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # FIX Cortez20: Added index=True for FK performance
+    acknowledged_by = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     resolution_notes = Column(Text, nullable=True)
     resolved_at = Column(DateTime, nullable=True)
     # FIX 3.3 Cortez3: Added ondelete="SET NULL" to maintain alerts when plan is deleted
-    remediation_plan_id = Column(String(36), ForeignKey("remediation_plans.id", ondelete="SET NULL"), nullable=True)
+    # FIX Cortez20: Added index=True for FK performance
+    remediation_plan_id = Column(String(36), ForeignKey("remediation_plans.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # FIX 1.5 Cortez5: Updated relationship with back_populates
     remediation_plan = relationship(
@@ -1363,8 +1367,9 @@ class SimulatorEventDB(Base, BaseModel):
         # Query: Get events by simulator
         Index('idx_event_simulator_session', 'simulator_type', 'session_id'),
         # FIX 2.13 Cortez6: Check constraint for valid simulator_type values
+        # FIX Cortez21 DEFECTO 9.2: Added V2 simulators (senior_dev, qa_engineer, security_auditor, tech_lead, demanding_client)
         CheckConstraint(
-            "simulator_type IN ('product_owner', 'scrum_master', 'tech_interviewer', 'incident_responder', 'client', 'devsecops')",
+            "simulator_type IN ('product_owner', 'scrum_master', 'tech_interviewer', 'incident_responder', 'client', 'devsecops', 'senior_dev', 'qa_engineer', 'security_auditor', 'tech_lead', 'demanding_client')",
             name='ck_simulator_event_type_valid'
         ),
     )

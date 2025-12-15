@@ -218,6 +218,7 @@ async def get_session(
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> APIResponse[SessionDetailResponse]:
     """
     Obtiene detalles completos de una sesión.

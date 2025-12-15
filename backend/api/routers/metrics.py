@@ -105,16 +105,10 @@ async def get_metrics() -> Response:
         )
 
     except Exception as e:
-        logger.error(f"Error exporting metrics: {e}")
+        # FIX Cortez20: Removed unreachable code after return
+        logger.error(f"Error exporting metrics: {e}", exc_info=True)
         return Response(
             content="# Error exporting metrics\n",
             media_type="text/plain",
             status_code=500
-        )
-        logger.error("Failed to export metrics", exc_info=True)
-        # Retornar métricas vacías en caso de error (Prometheus prefiere esto a 500)
-        return Response(
-            content=b"# Error exporting metrics\n",
-            media_type="text/plain; version=0.0.4",
-            status_code=200,  # 200 para no romper scraping de Prometheus
         )

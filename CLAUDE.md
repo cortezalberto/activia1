@@ -10,7 +10,7 @@ AI-Native MVP for teaching-learning programming with generative AI. Doctoral the
 
 **Key Concept**: The system evaluates HOW students solve problems (cognitive process), not just the final code output. This is achieved through 6 AI agents and N4-level cognitive traceability.
 
-**Last Audit**: Cortez14 (December 2025) - Execution errors with 47 defects (1 backend import error, 46 frontend TypeScript errors).
+**Last Audit**: Cortez20 (December 2025) - Senior anomaly analysis: 67 defects fixed (auth on 7 endpoints, memory leaks, type safety, indexes).
 
 **Integrated Agent Documentation**: See `docs/Misagentes/integrador.md` for comprehensive multi-agent system documentation (all 6 agents, workflows, DB persistence, collaboration patterns).
 
@@ -103,8 +103,10 @@ npm run build                           # Production build (runs tsc first)
 npm run lint                            # ESLint
 npm run type-check                      # TypeScript check (tsc --noEmit)
 npm test                                # Vitest tests
+npm run test:ui                         # Vitest with UI
 npm run test:coverage                   # Tests with coverage
 npm run e2e                             # Playwright E2E tests
+npm run e2e:ui                          # Playwright with UI
 ```
 
 ### Make Commands (WSL/Git Bash on Windows)
@@ -119,6 +121,17 @@ make health-check           # Verify all services
 make generate-secrets       # Generate JWT_SECRET_KEY and CACHE_SALT
 make db-shell               # Open PostgreSQL shell
 make redis-cli              # Open Redis CLI
+```
+
+### Windows-Specific Notes
+```powershell
+# Health check (PowerShell alternative to curl)
+Invoke-RestMethod http://localhost:8000/api/v1/health
+
+# Make commands require WSL, Git Bash, or similar Unix-like shell
+# Alternatively, run commands directly:
+docker-compose up -d                     # Instead of: make dev
+pytest tests/ -v --cov=backend           # Instead of: make test
 ```
 
 ## Architecture
@@ -255,6 +268,21 @@ interface EvaluationDimension {
   name: string;       // Dimension name
   dimension?: string; // LEGACY: deprecated alias
 }
+
+// SessionMode - use enum, not string literal (FIX Cortez16)
+import { SessionMode } from '../types';
+const session = { mode: SessionMode.TUTOR };  // CORRECT
+const session = { mode: 'TUTOR' };            // WRONG - string not assignable to enum
+
+// Report requests - must match backend schemas (FIX Cortez19)
+// CohortReportRequest and RiskDashboardRequest require all fields:
+interface CohortReportRequest {
+  course_id: string;      // Required
+  teacher_id: string;     // Required
+  student_ids: string[];  // Required
+  period_start: string;   // ISO datetime
+  period_end: string;     // ISO datetime
+}
 ```
 
 ### AIGateway is STATELESS
@@ -263,7 +291,7 @@ interface EvaluationDimension {
 - Supports horizontal scaling
 
 ### Authentication Required
-After cortez1 audit fixes, most endpoints require authentication:
+After cortez1, cortez19, and cortez20 audit fixes, most endpoints require authentication:
 ```python
 # Endpoints that require get_current_user:
 # - POST/GET/PATCH/DELETE /sessions/*
@@ -271,10 +299,27 @@ After cortez1 audit fixes, most endpoints require authentication:
 # - POST /evaluations/{session_id}/generate
 # - GET /risk-analysis/{session_id}
 # - POST/GET /events/*
+# - GET /traces/session/{session_id} (FIX Cortez20)
+# - GET /traces/student/{student_id} (FIX Cortez20)
+# - GET /risks/session/{session_id} (FIX Cortez20)
+# - GET /risks/student/{student_id} (FIX Cortez20)
+# - GET /risks/evaluation/session/{session_id} (FIX Cortez20)
+# - GET /cognitive-path/{session_id} (FIX Cortez20)
+
+# Endpoints that require require_teacher_role (FIX Cortez19):
+# - POST /activities (create)
+# - PUT /activities/{id} (update)
+# - POST /activities/{id}/publish
+# - POST /activities/{id}/archive
+# - DELETE /activities/{id}
+# - POST /reports/cohort
+# - POST /reports/risk-dashboard
+# - GET /teacher/*
 
 # Endpoints that still allow public access:
 # - GET /health
 # - GET /health/detailed
+# - GET /activities (list/read)
 ```
 
 ### LLM Provider Methods are ASYNC
@@ -399,6 +444,40 @@ AI_DEPENDENCY_HIGH_THRESHOLD = 0.8   # 80% - triggers HIGH risk
 GOVERNANCE_BLOCK_THRESHOLD = 0.9     # 90% - automatic block
 ```
 
+### Common Import Patterns (Cortez14 Fixes)
+```python
+# Backend - datetime imports (FIX: use datetime module correctly)
+from datetime import datetime, timedelta, timezone
+# CORRECT: datetime.now(timezone.utc)
+# WRONG: datetime.datetime.now() - redundant if using 'from datetime import datetime'
+
+# Backend - typing imports
+from typing import Optional, List, Dict, Any, Union
+```
+
+```typescript
+// Frontend - React imports pattern
+import { useState, useEffect, useCallback } from 'react';
+import type { FC, ReactNode } from 'react';
+
+// Type guards for API responses
+function isApiError(error: unknown): error is { message: string } {
+  return typeof error === 'object' && error !== null && 'message' in error;
+}
+
+// Memory leak prevention pattern (FIX Cortez20)
+// Always use isMounted check in async useEffect
+useEffect(() => {
+  let isMounted = true;
+  const fetchData = async () => {
+    const result = await service.getData();
+    if (isMounted) setState(result);  // Only update if still mounted
+  };
+  fetchData();
+  return () => { isMounted = false; };
+}, [deps]);
+```
+
 ## Frontend-Backend Integration
 
 **API Base Path**: All routes are prefixed with `/api/v1/`
@@ -447,6 +526,9 @@ import { interactionService } from '@/core/services/InteractionService';
 ```
 
 Available API services: `authService`, `sessionsService`, `interactionsService`, `simulatorsService`, `tracesService`, `risksService`, `evaluationsService`, `healthService`, `cognitivePathService`, `activitiesService`, `adminService`, `reportsService`, `gitService`
+
+### Frontend State Management
+The frontend uses both **Zustand** (primary global state) and **Context API** (component-scoped state). Use `@tanstack/react-query` for server state management.
 
 ## LLM Provider Usage
 
@@ -602,7 +684,13 @@ Individual agent docs: `evaluador1.md` (E-IA-Proc), `simulador.md` (S-IA-X), `ap
 | Cortez12 | 45 | Frontend-Backend API consistency, field names, types, query params |
 | Cortez13 | - | *Skipped (no audit performed)* |
 | Cortez14 | 47 | Execution errors: backend datetime import, frontend TypeScript errors |
+| Cortez15 | - | *Skipped (no audit performed)* |
+| Cortez16 | 34 | TypeScript fixes: SessionMode enum, named imports, type casting, snake_case |
+| Cortez17 | - | *Skipped (no audit performed)* |
+| Cortez18 | - | *Skipped (no errors found)* |
+| Cortez19 | 23 | Frontend-Backend API consistency: schema mismatches, auth on activities, 3 false positives |
+| Cortez20 | 67 | Senior anomaly analysis: auth on 7 endpoints, memory leaks, APIResponse wrapper bypass, type safety, FK indexes |
 
-**Note**: Cortez9 and Cortez13 were skipped. Not all audits require migrations (cortez2, cortez8, cortez10, cortez12, cortez14 were code-only changes).
+**Note**: Cortez9, Cortez13, Cortez15, Cortez17, Cortez18 were skipped. Not all audits require migrations (cortez2, cortez8, cortez10, cortez12, cortez14, cortez16, cortez19, cortez20 were code-only changes).
 
-Audit files in root: `cortez`, `cortez1` through `cortez8`, `cortez10`, `cortez11`, `cortez12`, `cortez14`. Migration scripts in `backend/database/migrations/`.
+Audit files in root: `cortez`, `cortez1` through `cortez8`, `cortez10`, `cortez11`, `cortez12`, `cortez14`, `cortez16`, `cortez19`, `cortez20`. Migration scripts in `backend/database/migrations/`.

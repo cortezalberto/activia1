@@ -66,42 +66,60 @@ const LEVEL_CONFIG = {
   }
 };
 
+// FIX DEFECTO 5.3 Cortez14: Add created_at to match backend SessionResponse
 interface SessionSummary {
   id: string;
   activity_id: string;
   student_id: string;
   mode?: SessionMode;
   status?: string;
+  created_at?: string;  // FIX DEFECTO 5.3
+  updated_at?: string;
 }
 
-interface Interaction {
+// FIX Cortez16: Changed from Interaction to InteractionSimple to match API response
+// user_input is optional since API may return different field names
+interface InteractionItem {
   id: string;
-  user_input: string;
+  user_input?: string;
+  prompt?: string;  // Alternative field name from backend
   timestamp?: string;
 }
 
 export const TraceabilityViewer: React.FC = () => {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
-  const [interactions, setInteractions] = useState<Interaction[]>([]);
+  // FIX Cortez16: Use InteractionItem type instead of Interaction
+  const [interactions, setInteractions] = useState<InteractionItem[]>([]);
   const [selectedInteraction, setSelectedInteraction] = useState<string | null>(null);
   const [trace, setTrace] = useState<Trace | null>(null);
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
 
+  // FIX Cortez20: Add cleanup to prevent memory leak on unmount
   useEffect(() => {
-    loadSessions();
-  }, []);
+    let isMounted = true;
 
-  const loadSessions = async () => {
-    try {
-      const data = await sessionService.listAll();
-      setSessions(data);
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
-      showToast(`Error cargando sesiones: ${errorMessage}`, 'error');
-    }
-  };
+    const loadSessions = async () => {
+      try {
+        const data = await sessionService.listAll();
+        if (isMounted) {
+          setSessions(data as SessionSummary[]);
+        }
+      } catch (error: unknown) {
+        if (isMounted) {
+          const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+          showToast(`Error cargando sesiones: ${errorMessage}`, 'error');
+        }
+      }
+    };
+
+    loadSessions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [showToast]);
 
   const loadInteractions = async (sessionId: string) => {
     setSelectedSession(sessionId);
@@ -185,8 +203,9 @@ export const TraceabilityViewer: React.FC = () => {
                   onClick={() => loadTrace(interaction.id)}
                 >
                   <div className="interaction-index">#{idx + 1}</div>
+                  {/* FIX Cortez16: Handle both user_input and prompt fields */}
                   <div className="interaction-preview">
-                    {interaction.user_input.substring(0, 50)}...
+                    {(interaction.user_input || interaction.prompt || '').substring(0, 50)}...
                   </div>
                 </li>
               ))}

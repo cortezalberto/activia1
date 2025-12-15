@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, status
 
 from ...database.repositories import TraceRepository, SessionRepository
 from ...models.trace import CognitiveTrace
-from ..deps import get_trace_repository, get_session_repository
+from ..deps import get_trace_repository, get_session_repository, get_current_user
 from ..schemas.common import APIResponse, PaginatedResponse, PaginationParams, PaginationMeta
 from ..exceptions import SessionNotFoundError
 from pydantic import BaseModel, Field
@@ -72,6 +72,7 @@ async def get_session_traces(
     page_size: int = Query(50, ge=1, le=200),
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> PaginatedResponse[TraceResponse]:
     """
     Obtiene todas las trazas de una sesión.
@@ -199,11 +200,14 @@ async def get_student_traces(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     trace_repo: TraceRepository = Depends(get_trace_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> PaginatedResponse[TraceResponse]:
     """
     Obtiene todas las trazas de un estudiante.
 
     Útil para análisis longitudinal del progreso del estudiante.
+
+    FIX Cortez21 DEFECTO 5.1: Use SQL filtering instead of Python filtering
 
     Args:
         student_id: ID del estudiante
@@ -215,20 +219,24 @@ async def get_student_traces(
     Returns:
         PaginatedResponse con lista de trazas del estudiante
     """
-    # Obtener trazas del estudiante
-    all_traces = trace_repo.get_by_student(student_id)
+    # FIX Cortez21 DEFECTO 5.1: Filter directly in SQL instead of loading all traces
+    # Get total count with filter
+    total_items = trace_repo.count_by_student_filtered(
+        student_id=student_id,
+        activity_id=activity_id
+    )
 
-    # Filtrar por actividad si se especifica
-    if activity_id:
-        all_traces = [t for t in all_traces if t.activity_id == activity_id]
-
-    # Calcular paginación
-    total_items = len(all_traces)
+    # Calculate pagination
     offset = (page - 1) * page_size
-    total_pages = (total_items + page_size - 1) // page_size
+    total_pages = (total_items + page_size - 1) // page_size if total_items > 0 else 0
 
-    # Aplicar paginación
-    paginated_traces = all_traces[offset : offset + page_size]
+    # Get paginated traces with filter applied in SQL
+    paginated_traces = trace_repo.get_by_student_filtered(
+        student_id=student_id,
+        activity_id=activity_id,
+        limit=page_size,
+        offset=offset
+    )
 
     # Convertir a schemas de respuesta
     traces_data = [

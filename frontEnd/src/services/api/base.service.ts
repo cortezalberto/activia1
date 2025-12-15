@@ -1,5 +1,5 @@
 import { AxiosRequestConfig } from 'axios';
-import { get, post, patch, put, del } from './client';
+import apiClient, { get, post, patch, put, del } from './client';
 
 /**
  * Base API Service - Clase abstracta para todos los servicios
@@ -28,6 +28,13 @@ import { get, post, patch, put, del } from './client';
  */
 export abstract class BaseApiService {
   protected baseUrl: string;
+
+  /**
+   * FIX DEFECTO 7.1 Cortez14: Expose raw axios client for subclasses
+   * that need direct HTTP access without the APIResponse wrapper extraction.
+   * Use this.client for raw requests, this.get/post/etc for wrapped requests.
+   */
+  protected readonly client = apiClient;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;

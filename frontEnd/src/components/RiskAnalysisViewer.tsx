@@ -141,7 +141,8 @@ const RiskAnalysisViewer: React.FC<RiskAnalysisViewerProps> = ({ data }) => {
               {dimension.indicators.length > 0 && (
                 <div className="space-y-1">
                   <h6 className="text-xs font-semibold text-gray-400 mb-1">Indicadores:</h6>
-                  {dimension.indicators.slice(0, 3).map((indicator, index) => (
+                  {/* FIX Cortez16: Add explicit types for map parameters */}
+                  {dimension.indicators.slice(0, 3).map((indicator: string, index: number) => (
                     <div key={index} className="flex items-start gap-2">
                       <AlertTriangle className="w-3 h-3 text-gray-500 mt-0.5 flex-shrink-0" />
                       <p className="text-xs text-gray-400">{indicator}</p>
@@ -182,10 +183,11 @@ const RiskAnalysisViewer: React.FC<RiskAnalysisViewerProps> = ({ data }) => {
                       <p className="text-sm text-white font-medium">{risk.description}</p>
                     </div>
                   </div>
-                  {risk.recommendation && (
+                  {/* FIX DEFECTO 8.1 Cortez14: Field is 'mitigation' not 'recommendation' */}
+                  {risk.mitigation && (
                     <div className="mt-2 flex items-start gap-2">
                       <TrendingUp className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                      <p className="text-xs text-gray-300">{risk.recommendation}</p>
+                      <p className="text-xs text-gray-300">{risk.mitigation}</p>
                     </div>
                   )}
                 </div>

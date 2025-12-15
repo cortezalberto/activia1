@@ -10,7 +10,7 @@ from collections import defaultdict
 
 from backend.core.constants import utc_now
 
-from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository
+from ..deps import get_db, get_session_repository, get_trace_repository, get_risk_repository, get_current_user
 from ..schemas.common import APIResponse
 from ..schemas.cognitive_path import (
     CognitivePath,
@@ -36,6 +36,7 @@ async def get_cognitive_path(
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez20: Add auth
 ) -> APIResponse[CognitivePath]:
     """
     Reconstruye y visualiza el camino cognitivo completo de un estudiante.
@@ -227,6 +228,7 @@ async def get_cognitive_path_summary(
     session_repo: SessionRepository = Depends(get_session_repository),
     trace_repo: TraceRepository = Depends(get_trace_repository),
     risk_repo: RiskRepository = Depends(get_risk_repository),
+    _current_user: dict = Depends(get_current_user),  # FIX Cortez22 DEFECTO 2.2: Require auth
 ) -> APIResponse[CognitivePathSummary]:
     """
     Obtiene solo las métricas resumen del camino cognitivo sin el detalle de fases.

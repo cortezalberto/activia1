@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { activitiesService, exercisesService } from '../services/api';
+// FIX DEFECTO 10.1 Cortez14: Use exercisesService for exercise operations
+import { exercisesService } from '../services/api';
 import { Exercise, SubmissionResult } from '../types';
 import Editor from '@monaco-editor/react';
 import {
@@ -27,38 +28,64 @@ export default function ExerciseDetailPage() {
   const [showHints, setShowHints] = useState(false);
   const [currentHint, setCurrentHint] = useState(0);
 
+  // FIX Cortez21 DEFECTO 4.2: Add isMounted check to prevent memory leak
   useEffect(() => {
+    let isMounted = true;
+    const controller = new AbortController();
+
     const fetchExercise = async () => {
       if (!id) return;
-      
+
       try {
-        const response = await activitiesService.get(id);
-        setExercise(response);
-        setCode(response.starter_code || '# Escribe tu código aquí\n\ndef solution():\n    pass\n');
+        // FIX DEFECTO 10.1 Cortez14: Use exercisesService.getById instead of activitiesService.get
+        const response = await exercisesService.getById(id);
+
+        // FIX Cortez21: Only update state if component is still mounted
+        if (isMounted) {
+          setExercise(response);
+          setCode(response.starter_code || '# Escribe tu código aquí\n\ndef solution():\n    pass\n');
+        }
       } catch (error) {
-        console.error('Error fetching exercise:', error);
-        // Mock exercise for demo
-        setExercise({
-          id: id,
-          title: 'Suma de dos números',
-          description: 'Escribe una función llamada `suma` que reciba dos números como parámetros y retorne su suma.\n\n**Ejemplo:**\n```python\nsuma(2, 3)  # Retorna 5\nsuma(-1, 1) # Retorna 0\n```',
-          difficulty_level: 1,
-          starter_code: '# Escribe tu solución aquí\n\ndef suma(a, b):\n    # Tu código aquí\n    pass\n',
-          hints: [
-            'Recuerda que la función debe recibir dos parámetros',
-            'Usa el operador + para sumar',
-            'No olvides usar return para devolver el resultado'
-          ],
-          max_score: 100,
-          time_limit_seconds: 300
-        });
-        setCode('# Escribe tu solución aquí\n\ndef suma(a, b):\n    # Tu código aquí\n    pass\n');
+        // FIX Cortez21: Only update state if mounted and not aborted
+        if (isMounted && !controller.signal.aborted) {
+          if (import.meta.env.DEV) {
+            console.error('Error fetching exercise:', error);
+          }
+          // FIX Cortez21 DEFECTO 4.3: Show error state instead of mock data
+          // Mock exercise for demo - only in development
+          if (import.meta.env.DEV) {
+            setExercise({
+              id: id,
+              title: 'Suma de dos números',
+              description: 'Escribe una función llamada `suma` que reciba dos números como parámetros y retorne su suma.\n\n**Ejemplo:**\n```python\nsuma(2, 3)  # Retorna 5\nsuma(-1, 1) # Retorna 0\n```',
+              difficulty_level: 1,
+              starter_code: '# Escribe tu solución aquí\n\ndef suma(a, b):\n    # Tu código aquí\n    pass\n',
+              hints: [
+                'Recuerda que la función debe recibir dos parámetros',
+                'Usa el operador + para sumar',
+                'No olvides usar return para devolver el resultado'
+              ],
+              max_score: 100,
+              time_limit_seconds: 300
+            });
+            setCode('# Escribe tu solución aquí\n\ndef suma(a, b):\n    # Tu código aquí\n    pass\n');
+          }
+        }
       } finally {
-        setIsLoading(false);
+        // FIX Cortez21: Only update loading state if mounted
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchExercise();
+
+    // FIX Cortez21: Cleanup function to prevent memory leak
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
   }, [id]);
 
   const handleSubmit = async () => {
